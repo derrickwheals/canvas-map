@@ -1,0 +1,78 @@
+# Canvas Map
+
+Turn an Obsidian canvas into a keyboard-first mind map. Press Tab for a child and Enter for a sibling, and the map lays itself out as you type, coloured by branch. The file stays an ordinary `.canvas` (JSON Canvas 1.0), so it still opens without the plugin and in other JSON Canvas apps.
+
+![A mind map in Obsidian, built with Canvas Map](docs/images/mindmap.png)
+
+## Getting started
+
+- Run **New mind map** from the command palette. It creates a canvas with a root node, ready to type in.
+- Or open an existing canvas and run **Convert canvas to mind map**. This works when the canvas is already one or more trees. Ordinary canvases are never changed unless you convert them.
+
+A mind-map canvas holds only trees. Every node belongs to one, and a node with no edges is a tree of its own that you can grow with Tab.
+
+## Keys
+
+With a node selected:
+
+| Key | Action |
+|---|---|
+| Tab | Add a child and start typing |
+| Enter | Add a sibling below |
+| Shift+Enter | Add a sibling above |
+| Shift+Tab | Move up a level |
+| Space or F2 | Edit the text |
+| Arrow keys | Move the selection: towards the root, out to a child, or between siblings |
+| Cmd/Ctrl+↑ and ↓ | Move the node among its siblings |
+| Cmd/Ctrl+. | Fold or unfold the subtree |
+| Delete or Backspace | Delete the node and its subtree |
+| Cmd/Ctrl+D | Duplicate the subtree |
+| Cmd/Ctrl+Shift+L | Lay out the tree again |
+
+While editing text, Enter saves and adds a sibling, Tab saves and adds a child, Shift+Enter adds a new line, and Esc saves and selects the node.
+
+Every action is one undo step, and every binding can be changed in the plugin's settings. Each action is also a command, so it can take a hotkey and run from the command palette.
+
+## Mouse
+
+- Drag a node onto another node to make it that node's child. Drop it on the top or bottom edge of a node to put it above or below that node instead (left or right edge in the top-down layout). The target is highlighted while you drag.
+- Drag a node into empty space, clear of its tree, to pin it there. Layout then grows its subtree from where you left it. **Pin or unpin position** releases it.
+- Edges you draw by hand are cross-links, which layout ignores. Hold Alt (Option) as you finish drawing one to make it a branch instead: the node it points to moves under the node it starts from.
+
+## Layout
+
+Four layouts are built in: **balanced** (branches on both sides, the default), **right**, **left** and **down** (an org chart). **Change layout of this mind map** switches the whole canvas, and **Change layout of the selected tree** switches one tree. Text nodes are fitted to their text, up to a maximum width. The spacing, the maximum width and the default layout are in settings, and changes glide into place unless you turn animation off or your system asks for reduced motion.
+
+## Styling
+
+Each map has a theme: Classic, Minimal, Dark Ink or High Contrast. By default every first-level branch takes its own colour, passed down in lighter tints. **Open style panel** sets the shape, font weight, colour and branch line style for a level or for a branch, and colours chosen with Obsidian's own colour picker are kept.
+
+The colours are also written into the file's standard `color` fields, so the map is still coloured without the plugin. Shapes, text sizes and line styles show only with it.
+
+## Outlines
+
+- Paste a Markdown bulleted list onto a selected node to add it as a subtree.
+- **Copy selected subtree as Markdown outline** copies a branch as a list.
+- **Export mind map to a note** writes every tree to a new note next to the canvas.
+
+## Phones and tablets
+
+A toolbar at the bottom of the canvas adds children and siblings, edits, moves up a level, folds and deletes, because there is no Tab key on a touch keyboard. Settings can show it always, only on phones and tablets (the default), or never. Dragging to reparent needs a mouse.
+
+## How it stores the map
+
+The tree is the canvas's own nodes and edges. The plugin adds a few extra properties, all under a `mindmap` key: the theme and layout for the canvas, and for each node its order among its siblings, its side, whether it is folded and whether it is pinned. JSON Canvas allows extra properties, and Obsidian keeps them when it saves.
+
+## Compatibility
+
+Obsidian has no public API for editing canvases, so this plugin relies on the canvas's internal methods, like other canvas plugins do. All of that code is in one module, but a future Obsidian update could still break it until the plugin is updated. It needs Obsidian 1.15.1 or later. Other plugins that change canvas editing, such as Advanced Canvas or Canvas Mindmap, may conflict with it.
+
+The plugin makes no network requests, collects no data and needs no account.
+
+## Development
+
+See [docs/development.md](docs/development.md) for building, testing and releasing, and [docs/proposal.md](docs/proposal.md) for the design.
+
+## License
+
+[MIT](LICENSE)

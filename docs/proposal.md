@@ -1,4 +1,4 @@
-# Canvas Mindmap: proposal
+# Canvas Map: proposal
 
 An Obsidian plugin that turns an ordinary `.canvas` file into a MindNode-style mind map: keyboard-first editing (Tab for a child, Enter for a sibling), automatic tree layout, and styling by level and by branch. The file stays a valid JSON Canvas 1.0 document that other apps can still open.
 
@@ -175,6 +175,7 @@ Decided while building phase 5:
 - A drop with no target pins the node where it lands if it moved at least 40 units and ended up clear of the rest of its tree. Otherwise layout puts it back. A pinned node stays pinned wherever it is dropped in space, and dropping it onto a node unpins it. A dragged root just moves, and its tree follows it.
 - Obsidian has saved the drag but not yet recorded its undo step when the drop is handled, so the reparent, pin or relayout amends that step: one undo reverses the drag and its result together. A drag with Obsidian's duplicate modifier (Alt on macOS, Ctrl elsewhere) copies nodes and is left alone. So are resizes, which also mark the node as dragging but change its size.
 - An edge drawn between two existing nodes is marked a relation (`mindmap.tree: false`), so it never becomes a tree edge by inference. With Alt held as it is dropped, it is removed instead and the target moves under the source, with its subtree, unless that would make a cycle, in which case it stays a relation. An edge dropped in empty space, where Obsidian offers to create a card, is left to inference, which makes the new card a child of the source.
+- The plugin is published as **Canvas Map** (id `canvas-map`): `canvas-mindmap` and "Canvas Mindmap" belong to the existing plugin. It is MIT-licensed. Releases are built by a GitHub Actions workflow from a tag that matches `manifest.json`'s version, and `npm version` keeps `manifest.json` and `versions.json` in step.
 - Layout changes are animated FLIP-style: the canvas moves straight to the new positions, so the file, undo history and hit testing never see an in-between state, and each moved node is then drawn from its old place with an additive CSS `transform` that eases to nothing over 220 ms. Edges are redrawn at once, so the edges of moving nodes fade in rather than trail behind. Every change the plugin applies is animated (actions, refits, layout and style changes); Obsidian's own undo and redo are not. It is off when the system asks for reduced motion, when more than 400 nodes move, or when the "Animate layout changes" setting is off.
 
 ## 5. Automatic layout

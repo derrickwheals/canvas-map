@@ -1,5 +1,5 @@
 /*
- * Canvas Mindmap: the rich styling layer (proposal section 6.1). The plugin tags mind-map nodes
+ * Canvas Map: the rich styling layer (proposal section 6.1). The plugin tags mind-map nodes
  * and tree edges with data-mm-depth, data-mm-role, data-mm-branch, data-mm-collapsed, data-mm-folded,
  * data-mm-hidden and data-mm-shape, and sets these custom properties, resolved from the theme and style rules:
  *

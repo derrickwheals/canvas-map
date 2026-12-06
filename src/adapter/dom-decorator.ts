@@ -87,7 +87,7 @@ export class Decorator {
 			try {
 				this.decorate(canvas);
 			} catch (e) {
-				console.error("canvas-mindmap: decorate", e);
+				console.error("canvas-map: decorate", e);
 			}
 		});
 	};

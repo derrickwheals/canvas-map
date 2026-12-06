@@ -28,3 +28,6 @@ test-vault/.obsidian/plugins/*/styles.css
 test-vault/.obsidian/workspace*.json
 # Plugin settings saved while testing
 test-vault/.obsidian/plugins/*/data.json
+
+### Release build output (`npm run build:release`)
+dist/

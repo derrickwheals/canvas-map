@@ -1,6 +1,6 @@
 {
-	"id": "canvas-mindmap",
-	"name": "Canvas Mindmap",
+	"id": "canvas-map",
+	"name": "Canvas Map",
 	"version": "0.0.1",
 	"minAppVersion": "1.15.1",
 	"description": "Turn a canvas into a keyboard-first mind map: Tab for a child, Enter for a sibling.",

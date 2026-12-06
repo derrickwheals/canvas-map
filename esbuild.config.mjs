@@ -5,7 +5,7 @@ import { copyFileSync, mkdirSync } from "node:fs";
 // Builds straight into the test vault, so `obsidian plugin:reload` picks up the change.
 // Pass --out=<dir> to build somewhere else (for a release, say).
 const outArg = process.argv.find((a) => a.startsWith("--out="));
-const outdir = outArg ? outArg.slice("--out=".length) : "test-vault/.obsidian/plugins/canvas-mindmap";
+const outdir = outArg ? outArg.slice("--out=".length) : "test-vault/.obsidian/plugins/canvas-map";
 const watch = process.argv.includes("--watch");
 const production = process.argv.includes("--production");
 

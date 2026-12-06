@@ -26,7 +26,7 @@ import {
 } from "../core/style";
 import type { CanvasData } from "../core/types";
 
-export const STYLE_PANEL_VIEW = "canvas-mindmap-style";
+export const STYLE_PANEL_VIEW = "canvas-map-style";
 
 export interface StylePanelHost {
 	/** The mind-map canvas the panel works on: the most recently active one, if it is editable. */

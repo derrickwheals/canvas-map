@@ -266,7 +266,7 @@ export function onEditingEnd(sample: InternalNode, onEnd: (node: InternalNode) =
 			try {
 				onEnd(this);
 			} catch (e) {
-				console.error("canvas-mindmap: after editing", e);
+				console.error("canvas-map: after editing", e);
 			}
 		}
 	};
@@ -317,7 +317,7 @@ function wrapPrototype<T extends object>(sample: T, method: string, after: (self
 		try {
 			after(this);
 		} catch (e) {
-			console.error(`canvas-mindmap: after ${method}`, e);
+			console.error(`canvas-map: after ${method}`, e);
 		}
 		return result;
 	};
@@ -381,7 +381,7 @@ export function onDrag(sample: InternalCanvas, start: (canvas: InternalCanvas, d
 		try {
 			fn();
 		} catch (e) {
-			console.error(`canvas-mindmap: drag ${label}`, e);
+			console.error(`canvas-map: drag ${label}`, e);
 		}
 	};
 	const wrapped = function (this: InternalCanvas, down: PointerEvent, callbacks: DragCallbacks) {

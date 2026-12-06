@@ -24,7 +24,7 @@ function evalInApp(code, timeout = 60000) {
 	return value;
 }
 
-execFileSync("obsidian", ["vault=test-vault", "plugin:reload", "id=canvas-mindmap"], { encoding: "utf8", timeout: 30000 });
+execFileSync("obsidian", ["vault=test-vault", "plugin:reload", "id=canvas-map"], { encoding: "utf8", timeout: 30000 });
 evalInApp(readFileSync(join(here, "driver.js"), "utf8"));
 
 const listFiles = () => JSON.parse(evalInApp("JSON.stringify(app.vault.getFiles().map((f) => f.path))"));
@@ -49,7 +49,7 @@ const scenario = `(async () => {
 	const log = [];
 	const snap = (label) => { const s = state(); log.push({ label, selected: s.selectedText, editing: s.editing, history: s.history }); return s; };
 	try {
-		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		app.commands.executeCommandById("canvas-map:new-mindmap");
 		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
 		const file = state().file;
 		snap("new map");
@@ -140,7 +140,7 @@ const layoutScenario = `(async () => {
 	const settle = async () => { await frame(); await sleep(50); };
 	const select = (text) => { const c = canvas(); const id = boxes()[text].id; c.selectOnly(c.nodes.get(id)); c.wrapperEl.focus(); };
 	try {
-		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		app.commands.executeCommandById("canvas-map:new-mindmap");
 		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
 		const file = state().file;
 		const first = canvas().getData().nodes[0]; const root0 = { x: first.x, y: first.y };
@@ -179,14 +179,14 @@ const layoutScenario = `(async () => {
 		papers.moveTo({ x: papers.x + 400, y: papers.y + 300 }); c.requestSave();
 		select("Papers"); await key("l", ["meta", "shift"]); await settle();
 		const relaidPapers = boxes()["Papers"];
-		app.commands.executeCommandById("canvas-mindmap:toggle-pin");
+		app.commands.executeCommandById("canvas-map:toggle-pin");
 		papers.moveTo({ x: papers.x + 400, y: papers.y + 300 }); c.requestSave();
 		const pinnedAt = { x: papers.x, y: papers.y };
 		select("Ship"); await key("Tab"); await type("Launch"); await key("Escape"); await settle();
 		const afterPinned = boxes();
 
 		// Change the layout through the command's picker.
-		app.commands.executeCommandById("canvas-mindmap:change-layout");
+		app.commands.executeCommandById("canvas-map:change-layout");
 		await sleep(150); await type("down"); await sleep(100); await key("Enter"); await settle();
 		const down = boxes();
 		const downOverlaps = overlaps();
@@ -246,7 +246,7 @@ const dragScenario = `(async () => {
 	const steps = () => Number(state().history.split("/")[0]);
 	const dropMark = (text) => canvas().nodes.get(boxes()[text].id).nodeEl.dataset.mmDrop;
 	try {
-		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		app.commands.executeCommandById("canvas-map:new-mindmap");
 		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
 		const file = state().file;
 		await type("Trip");
@@ -350,17 +350,17 @@ const styleScenario = `(async () => {
 		const e = [...c.edges.values()].find((e) => e.to.node.id === id);
 		return { depth: e.lineGroupEl.dataset.mmDepth, stroke: getComputedStyle(e.path.display).stroke, width: getComputedStyle(e.path.display).strokeWidth };
 	};
-	const panel = () => app.workspace.getLeavesOfType("canvas-mindmap-style")[0]?.view.contentEl;
+	const panel = () => app.workspace.getLeavesOfType("canvas-map-style")[0]?.view.contentEl;
 	const field = (name, selector) => [...panel().querySelectorAll(".setting-item")].find((s) => s.querySelector(".setting-item-name")?.textContent === name)?.querySelector(selector);
 	const pick = (el, value) => { el.value = value; el.dispatchEvent(new Event("change")); };
 	// The checks below expect the built-in default theme, whatever the vault's setting is.
-	const settings = app.plugins.plugins["canvas-mindmap"].settings;
+	const settings = app.plugins.plugins["canvas-map"].settings;
 	const savedTheme = settings.defaultTheme;
 	const savedToolbar = settings.toolbar;
 	settings.defaultTheme = "classic";
 	settings.toolbar = "always";
 	try {
-		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		app.commands.executeCommandById("canvas-map:new-mindmap");
 		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
 		const file = state().file;
 		await type("Trip");
@@ -434,7 +434,7 @@ const styleScenario = `(async () => {
 		await fitView();
 
 		// Export the map to a note next to the canvas.
-		app.commands.executeCommandById("canvas-mindmap:export-outline");
+		app.commands.executeCommandById("canvas-map:export-outline");
 		await sleep(500);
 		const notePath = file.replace(/\\.canvas$/, ".md");
 		const note = app.vault.getAbstractFileByPath(notePath);
@@ -444,7 +444,7 @@ const styleScenario = `(async () => {
 
 		// A level rule through the style panel: level 2 font size.
 		const canvasLeaf = app.workspace.getMostRecentLeaf();
-		app.commands.executeCommandById("canvas-mindmap:open-style-panel");
+		app.commands.executeCommandById("canvas-map:open-style-panel");
 		await sleep(300);
 		app.workspace.setActiveLeaf(canvasLeaf, { focus: true });
 		select("Ramen"); await settle();
@@ -461,7 +461,7 @@ const styleScenario = `(async () => {
 		const undone = { Places: look("Places"), rules: state().top?.styleRules };
 
 		// Change the theme through the command's picker.
-		app.commands.executeCommandById("canvas-mindmap:change-theme");
+		app.commands.executeCommandById("canvas-map:change-theme");
 		await sleep(150); await type("high"); await sleep(100); await key("Enter"); await settle(); await settle();
 		const theme = { top: state().top, Trip: look("Trip"), Food: look("Food"), data: canvas().getData() };
 		await key("z", ["meta"]); await sleep(300); await settle();
@@ -476,7 +476,7 @@ const styleScenario = `(async () => {
 		select("Food"); await key("z", ["meta"]); await sleep(300); await settle();
 		elbow.undone = pathOf("Ramen");
 
-		for (const leaf of app.workspace.getLeavesOfType("canvas-mindmap-style")) leaf.detach();
+		for (const leaf of app.workspace.getLeavesOfType("canvas-map-style")) leaf.detach();
 		await sleep(2500);
 		return JSON.stringify({ ok: true, file, initial, baked, fold, paste, toolbar, exported, level, branch, undone, theme, themeUndone, elbow });
 	} catch (e) {
@@ -554,7 +554,7 @@ const plainScenario = `(async () => {
 		const plainTab = state().nodes.length;
 		await key("Enter");
 		const plainEnter = state().nodes.length;
-		const commandAvailable = app.commands.executeCommandById("canvas-mindmap:convert-canvas");
+		const commandAvailable = app.commands.executeCommandById("canvas-map:convert-canvas");
 		await sleep(100);
 		const converted = state();
 		c.selectOnly(c.nodes.get("c"));

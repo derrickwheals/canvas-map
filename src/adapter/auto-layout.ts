@@ -67,7 +67,7 @@ export class AutoLayout {
 			try {
 				this.refit(canvas, ids);
 			} catch (e) {
-				console.error("canvas-mindmap: refit after editing", e);
+				console.error("canvas-map: refit after editing", e);
 			}
 		}
 	}

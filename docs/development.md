@@ -11,9 +11,10 @@
 ```bash
 npm test                    # unit tests (Vitest)
 npm run typecheck
-npm run build               # typecheck, then bundle into test-vault/.obsidian/plugins/canvas-mindmap/
+npm run build               # typecheck, then bundle into test-vault/.obsidian/plugins/canvas-map/
+npm run build:release       # typecheck, then a minified bundle in dist/ (main.js, manifest.json, styles.css)
 npm run dev                 # rebuild on change (styles.css is copied once, at start)
-obsidian vault=test-vault plugin:reload id=canvas-mindmap
+obsidian vault=test-vault plugin:reload id=canvas-map
 node scripts/e2e/run.mjs    # end-to-end check in the running app (see below)
 ```
 
@@ -24,3 +25,11 @@ node scripts/e2e/run.mjs    # end-to-end check in the running app (see below)
 The phase 3 exit criterion, no overlaps on 500 random trees with the root never moving, is a property test in `test/layout.test.ts`, run for each of the four layouts.
 
 The Obsidian window doesn't need to be in front. During the run, background throttling is turned off and focus is emulated, and both are restored afterwards. Files the run creates are deleted at the end, pass or fail. Pass `--keep` to keep the mind map, or `--verbose` to print the selection and undo history after each step.
+
+## Releasing
+
+1. `npm version patch` (or `minor`, `major`, or an exact version). This bumps `package.json`, copies the version into `manifest.json`, records it in `versions.json` against the manifest's `minAppVersion`, commits, and tags it with the bare version (no `v`, as Obsidian requires; see `.npmrc`).
+2. `git push && git push origin <version>`. The `Release` workflow checks that the tag matches the manifest, runs the type check and unit tests, builds, and opens a draft GitHub release with `main.js`, `manifest.json` and `styles.css`.
+3. Review the draft and publish it.
+
+To list the plugin in Obsidian's community directory the first time, open a pull request on [obsidianmd/obsidian-releases](https://github.com/obsidianmd/obsidian-releases) adding an entry to `community-plugins.json` with the id `canvas-map`, the name, author, description (as in `manifest.json`) and the GitHub `owner/repo`. The repository must be public and have a published release, a `README.md` and a `LICENSE`.
