@@ -55,9 +55,34 @@ The colours are also written into the file's standard `color` fields, so the map
 - **Copy selected subtree as Markdown outline** copies a branch as a list.
 - **Export mind map to a note** writes every tree to a new note next to the canvas.
 
-## Maps made outside Obsidian
+## Agents and scripts
 
-A map written by a script or an AI agent (see below) has guessed node sizes, because only Obsidian can measure text. When you open it, or when it changes while open, the plugin fits those nodes to their text and lays the map out again. That is an undo step of its own. It needs the setting that fits nodes to their text to be on.
+The `mindmap` command creates, reads and extends mind maps from Markdown bulleted lists, without Obsidian. It needs Node 18.3 or later. Build it from this repository with `npm ci && npm run build:cli`, which writes a single file with no dependencies, `dist/cli/mindmap.mjs`.
+
+```bash
+node dist/cli/mindmap.mjs create --outline plan.md -o Plan.canvas      # a new map from a list ("-" reads standard input)
+node dist/cli/mindmap.mjs outline Plan.canvas --ids                    # print a map as a list, with node ids
+node dist/cli/mindmap.mjs add Plan.canvas --under "Budget" --outline - # add a list under a node, by text or id
+node dist/cli/mindmap.mjs convert Sketch.canvas                        # make a canvas of trees a mind map
+node dist/cli/mindmap.mjs relayout Plan.canvas --layout right          # lay out again, or change layout or theme
+node dist/cli/mindmap.mjs validate Plan.canvas                         # check the map; exits non-zero on problems
+```
+
+`node dist/cli/mindmap.mjs help` lists every option. The command only adds to a map: delete, rename and move nodes in Obsidian.
+
+Only Obsidian can measure text, so the command guesses node sizes. When you open such a map, or when it changes while open, the plugin fits those nodes to their text and lays the map out again, as an undo step of its own. This needs the setting that fits nodes to their text to be on. A change you made in the last couple of seconds, which Obsidian hasn't saved yet, is lost if the command writes the same file.
+
+For AI agents that read skills, such as Claude Code, [skill/canvas-map](skill/canvas-map/SKILL.md) says when and how to use the command. Link it into your skills folder, so that it finds the tool you built:
+
+```bash
+ln -s "$PWD/skill/canvas-map" ~/.claude/skills/canvas-map
+```
+
+To copy it instead, copy the tool in beside it:
+
+```bash
+cp -R skill/canvas-map ~/.claude/skills/ && cp dist/cli/mindmap.mjs ~/.claude/skills/canvas-map/
+```
 
 ## Phones and tablets
 

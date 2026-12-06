@@ -165,7 +165,8 @@ export function findNode(data: CanvasData, wanted: string, forest: Forest = buil
 // ---------------------------------------------------------------------------
 // Editing
 
-const NOT_A_MINDMAP = "Not a mind map: the canvas has no top-level `mindmap` key. `mindmap convert` makes it one.";
+const CONVERT_HINT = "`mindmap convert` makes it one, if its nodes and arrows form trees.";
+const NOT_A_MINDMAP = `Not a mind map: the canvas has no top-level \`mindmap\` key. ${CONVERT_HINT}`;
 
 /** Add an outline under a node, as pasting it onto the node does in Obsidian. */
 export function add(data: CanvasData, under: string, outlineText: string, options: OpOptions = {}): Result {
@@ -188,7 +189,10 @@ export function convert(data: CanvasData, options: StyleChoice & OpOptions = {})
 	if (isMindmap(data)) return failed("The canvas is already a mind map. `mindmap relayout` changes its layout or theme.");
 	const result = convertToMindmap(data, { layout: options.layout ?? DEFAULT_LAYOUT, newId: options.newId });
 	if (!result.ok) {
-		return failed(["This canvas isn't a clean set of trees, so it can't be converted:", ...result.issues.map((i) => `  ${i.message}`)].join("\n"));
+		// The model says what it does with a group in a mind map; here the group is why there is no map.
+		const labels = new Map(data.nodes.map((n) => [n.id, typeof n.label === "string" ? n.label : n.id]));
+		const reasons = result.issues.map((i) => (i.kind === "group" ? `Group "${labels.get(i.nodeId ?? "")}": a mind map can't contain groups.` : i.message));
+		return failed(["This canvas isn't a clean set of trees, so it can't be converted:", ...reasons.map((r) => `  ${r}`)].join("\n"));
 	}
 	const themed = setTheme(result.data, options.theme ?? themeOf(result.data).id);
 	// The canvas's own colours are kept as overrides: adopt them against the converted tree.
@@ -247,7 +251,7 @@ export function outline(data: CanvasData, options: OutlineOptions = {}): Result 
 		children: (forest.nodes.get(id)?.children ?? []).map(tree),
 	});
 	const trees = roots.map(tree);
-	const note = isMindmap(data) ? "" : "This canvas isn't a mind map yet. `mindmap convert` makes it one.";
+	const note = isMindmap(data) ? "" : `This canvas isn't a mind map yet. ${CONVERT_HINT}`;
 	if (options.json) return done({ stdout: JSON.stringify(options.node === undefined ? trees : trees[0], null, 2), stderr: note });
 
 	// The same layout as `canvasOutline`, so that it reads back as the same trees.

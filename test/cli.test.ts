@@ -234,6 +234,14 @@ describe("convert", () => {
 		return deepFreeze(data);
 	};
 
+	it("says why a canvas with a group can't be converted", () => {
+		const result = convert(loadFixture("sample.canvas"));
+		expect(result.exitCode).toBe(1);
+		expect(result.data).toBeUndefined();
+		expect(result.stderr).toContain('Group "JSON Canvas": a mind map can\'t contain groups.');
+		expect(result.stderr).not.toContain("left untouched");
+	});
+
 	it("makes a mind map of a canvas of trees, as the plugin's command does", () => {
 		const result = convert(plain(), { newId: sequentialIds() });
 		expect(result).toMatchObject({ exitCode: 0, stdout: "3 nodes in 1 tree." });
