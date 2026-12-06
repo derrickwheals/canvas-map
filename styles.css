@@ -1,7 +1,7 @@
 /*
  * Canvas Mindmap: the rich styling layer (proposal section 6.1). The plugin tags mind-map nodes
- * and tree edges with data-mm-depth, data-mm-role, data-mm-branch, data-mm-collapsed and
- * data-mm-shape, and sets these custom properties, resolved from the theme and style rules:
+ * and tree edges with data-mm-depth, data-mm-role, data-mm-branch, data-mm-collapsed, data-mm-folded,
+ * data-mm-hidden and data-mm-shape, and sets these custom properties, resolved from the theme and style rules:
  *
  *   --mm-fill  --mm-stroke  --mm-text  --mm-branch  --mm-font-size  --mm-font-weight
  *   --mm-border-width  --mm-edge-color  --mm-edge-width
@@ -98,4 +98,42 @@
 	padding: 0;
 	border: none;
 	background: none;
+}
+
+/*
+ * Folding: descendants of a folded node, and edges that touch them, are hidden. The data keeps
+ * them, so other viewers show the whole tree. The folded node shows how many it hides.
+ */
+.mm-canvas .canvas-node[data-mm-hidden],
+.mm-canvas [data-mm-hidden] {
+	display: none;
+}
+.canvas-node.mm-node[data-mm-folded]::after {
+	content: attr(data-mm-folded);
+	position: absolute;
+	top: 50%;
+	left: 100%;
+	transform: translate(6px, -50%);
+	min-width: 20px;
+	height: 20px;
+	padding: 0 6px;
+	border-radius: 10px;
+	box-sizing: border-box;
+	background: var(--mm-branch, var(--mm-stroke, var(--interactive-accent)));
+	color: var(--text-on-accent);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 20px;
+	text-align: center;
+	pointer-events: none;
+}
+.canvas-node.mm-node[data-mm-folded][data-mm-side="left"]::after {
+	left: auto;
+	right: 100%;
+	transform: translate(-6px, -50%);
+}
+.canvas-node.mm-node[data-mm-folded][data-mm-side="down"]::after {
+	top: 100%;
+	left: 50%;
+	transform: translate(-50%, 6px);
 }

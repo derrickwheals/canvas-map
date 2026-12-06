@@ -174,7 +174,7 @@ All bindings can be changed in settings. Each one is also registered as an Obsid
 - **Edge sides:** for tree edges, `fromSide` and `toSide` are recomputed from the side each branch is on.
 - **Scope:** only the affected tree is re-laid out, and the root stays where it is so the map doesn't jump. Transitions are animated with CSS `transform` (a nice-to-have).
 - **Pinning:** a pinned node keeps its position, and its subtree is laid out from it in its branch's direction. Its siblings close up as if it weren't there; layout doesn't steer the rest of the tree around it. A root always keeps its position, so it can't be pinned.
-- **Folding:** collapsed descendants stay in the file and are hidden with a CSS class. Layout skips them and a badge on the parent shows the hidden count. Other viewers just see the whole tree, which is the right failure mode. Until the CSS hiding lands (phase 5), folded descendants stay visible and move with their folded parent, so they can overlap the rest of the tree.
+- **Folding:** collapsed descendants stay in the file and are hidden with a CSS class. Layout skips them and a badge on the parent shows the hidden count. Other viewers just see the whole tree, which is the right failure mode. Hidden descendants keep moving with their folded parent, so unfolding puts them back where they were relative to it. Edges that touch a hidden node are hidden too, relations included. The badge sits on the side the children grow from and counts every descendant hidden, not just the children.
 
 ## 6. Styling
 

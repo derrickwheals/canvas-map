@@ -259,6 +259,10 @@ const styleScenario = `(async () => {
 	const panel = () => app.workspace.getLeavesOfType("canvas-mindmap-style")[0]?.view.contentEl;
 	const field = (name, selector) => [...panel().querySelectorAll(".setting-item")].find((s) => s.querySelector(".setting-item-name")?.textContent === name)?.querySelector(selector);
 	const pick = (el, value) => { el.value = value; el.dispatchEvent(new Event("change")); };
+	// The checks below expect the built-in default theme, whatever the vault's setting is.
+	const settings = app.plugins.plugins["canvas-mindmap"].settings;
+	const savedTheme = settings.defaultTheme;
+	settings.defaultTheme = "classic";
 	try {
 		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
 		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
@@ -275,6 +279,18 @@ const styleScenario = `(async () => {
 		await key("Escape"); await settle(); await settle();
 		const initial = { Trip: look("Trip"), Food: look("Food"), Ramen: look("Ramen"), Places: look("Places"), Kyoto: look("Kyoto"), edgeFood: edgeInto("Food"), edgeRamen: edgeInto("Ramen") };
 		const baked = canvas().getData();
+
+		// Fold Food with Mod+.: its children and their edges disappear, Food shows a badge.
+		const shown = (text) => getComputedStyle(nodeEl(text)).display !== "none";
+		const badge = (text) => { const a = getComputedStyle(nodeEl(text), "::after"); return { content: a.content, left: a.left, width: parseFloat(a.width) }; };
+		select("Food"); await key(".", ["meta"]); await settle(); await settle();
+		const fold = {
+			Ramen: shown("Ramen"), Sushi: shown("Sushi"), Places: shown("Places"), Food: shown("Food"),
+			edgeRamen: getComputedStyle((() => { const c = canvas(); const id = boxes()["Ramen"].id; return [...c.edges.values()].find((e) => e.to.node.id === id).lineGroupEl; })()).display,
+			badge: badge("Food"), collapsed: canvas().getData().nodes.find((n) => n.text === "Food")?.mindmap?.collapsed,
+		};
+		await key("z", ["meta"]); await sleep(300); await settle();
+		fold.undone = { Ramen: shown("Ramen"), folded: nodeEl("Food").dataset.mmFolded ?? null };
 
 		// A level rule through the style panel: level 2 font size.
 		const canvasLeaf = app.workspace.getMostRecentLeaf();
@@ -312,10 +328,11 @@ const styleScenario = `(async () => {
 
 		for (const leaf of app.workspace.getLeavesOfType("canvas-mindmap-style")) leaf.detach();
 		await sleep(2500);
-		return JSON.stringify({ ok: true, file, initial, baked, level, branch, undone, theme, themeUndone, elbow });
+		return JSON.stringify({ ok: true, file, initial, baked, fold, level, branch, undone, theme, themeUndone, elbow });
 	} catch (e) {
 		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
 	} finally {
+		settings.defaultTheme = savedTheme;
 		await mmE2E.end();
 	}
 })()`;
@@ -339,6 +356,9 @@ if (!sty.ok) {
 		["style: each first-level branch has its own colour", i.Food.border !== i.Places.border && i.Trip.radius !== i.Food.radius, i],
 		["style: branch lines are coloured and thicker near the root", i.edgeFood.stroke !== i.edgeRamen.stroke && parseFloat(i.edgeFood.width) > parseFloat(i.edgeRamen.width), { food: i.edgeFood, ramen: i.edgeRamen }],
 		["style: a leaf is underlined", i.Ramen.shape === "underline" && i.Ramen.radius === "0px", i.Ramen],
+		["fold: Mod+. hides the children and their branch lines", sty.fold.collapsed === true && !sty.fold.Ramen && !sty.fold.Sushi && sty.fold.Food && sty.fold.Places && sty.fold.edgeRamen === "none", sty.fold],
+		["fold: the folded node shows how many it hides", sty.fold.badge.content === '"2"' && sty.fold.badge.width > 0, sty.fold.badge],
+		["fold: one Cmd+Z unfolds", sty.fold.undone.Ramen && sty.fold.undone.folded === null, sty.fold.undone],
 		["panel: a level rule restyles every node at that level", sty.level.Ramen.fontSize === "26px" && sty.level.Sushi.fontSize === "26px" && sty.level.Kyoto.fontSize === "26px" && sty.level.Food.fontSize !== "26px" && JSON.stringify(sty.level.rules) === JSON.stringify([{ match: { depth: 2 }, style: { fontSize: 26 } }]), sty.level],
 		["panel: a bigger font refits the node", sty.level.ramenBox.height > 30, sty.level.ramenBox],
 		["panel: a branch rule colours that branch only", sty.branch.Places.border === "rgb(18, 52, 86)" && sty.branch.Kyoto.border !== i.Kyoto.border && sty.branch.Food.border === i.Food.border && color(sty.branch.data, "Places") === "#123456", sty.branch],

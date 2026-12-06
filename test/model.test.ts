@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ancestorIds, buildForest, isMindmap, sameSideSiblings, subtreeIds } from "../src/core/model";
+import { ancestorIds, buildForest, foldedCounts, isMindmap, sameSideSiblings, subtreeIds } from "../src/core/model";
 import type { CanvasData, CanvasEdge, CanvasNode } from "../src/core/types";
 import { dedent, loadFixture, mindmap, outline } from "./helpers";
 
@@ -301,5 +301,24 @@ describe("buildForest: fixtures", () => {
 		expect(forest.issues).toEqual([]);
 		expect(outline(data, forest)).toBe("Root\n  Branch A\n    Typed child\n    Line one\nline two\n  Branch B");
 		expect(forest.nodes.get("a")).toMatchObject({ depth: 1, side: "right", children: ["c8bcb2cb1993981f", "acd00f1824797216"] });
+	});
+});
+
+describe("foldedCounts", () => {
+	it("counts every descendant a visible folded node hides, and hides them", () => {
+		const forest = buildForest(mindmap(dedent(`
+			Root
+			  A [-]
+			    A1
+			    A2 [-]
+			      A2a
+			  B
+			    B1 [-]
+			      B1a
+			      B1b
+		`)));
+		expect([...foldedCounts(forest)]).toEqual([["A", 3], ["B1", 2]]);
+		expect(["A1", "A2", "A2a", "B1a", "B1b"].every((id) => forest.nodes.get(id)?.hidden)).toBe(true);
+		expect(["Root", "A", "B", "B1"].some((id) => forest.nodes.get(id)?.hidden)).toBe(false);
 	});
 });

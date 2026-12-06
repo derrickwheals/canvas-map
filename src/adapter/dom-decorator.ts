@@ -5,9 +5,14 @@
  *
  * Decorating is cheap and idempotent: every node and edge of a canvas is re-tagged from its data
  * on each change, batched into one animation frame. Elements of an ordinary canvas are cleared.
+ *
+ * Folding is drawn here too: descendants of a folded node, and every edge that touches one, get
+ * `data-mm-hidden`, which `styles.css` hides. The folded node gets `data-mm-folded="<count>"` for
+ * its badge and `data-mm-side` so the badge sits on the side its children would grow from. The
+ * data still holds the whole tree, so other viewers show it unfolded.
  */
 
-import { buildForest } from "../core/model";
+import { buildForest, foldedCounts, type TreeNode } from "../core/model";
 import { resolveStyles, type NodeStyleInfo, type StyleOptions } from "../core/style";
 import type { ResolvedStyle } from "../core/style/types";
 import type { CanvasData } from "../core/types";
@@ -27,7 +32,7 @@ const EDGE_VARS: [keyof ResolvedStyle, string, (v: never) => string][] = [
 	["edgeWidth", "--mm-edge-width", (v: number) => `${v}px`],
 ];
 const ALL_VARS = [...NODE_VARS, ...EDGE_VARS].map(([, name]) => name);
-const ATTRS = ["mmDepth", "mmRole", "mmBranch", "mmCollapsed", "mmShape", "mmFill", "mmMetrics", "mmEdgeStyle"];
+const ATTRS = ["mmDepth", "mmRole", "mmBranch", "mmCollapsed", "mmFolded", "mmSide", "mmShape", "mmFill", "mmMetrics", "mmEdgeStyle"];
 
 function clear(el: HTMLElement | SVGElement | undefined, cls: string): void {
 	if (!el || !el.classList.contains(cls)) return;
@@ -54,6 +59,12 @@ function tag(el: HTMLElement | SVGElement, info: NodeStyleInfo): void {
 	setAttr(el, "mmRole", info.role);
 	setAttr(el, "mmBranch", info.branch ?? undefined);
 	setAttr(el, "mmCollapsed", info.collapsed ? "" : undefined);
+}
+
+/** The side a node's children grow towards, where its fold badge goes. A root uses its layout's. */
+function growSide(tree: TreeNode): string {
+	if (tree.layout === "down") return "down";
+	return tree.side ?? (tree.layout === "left" ? "left" : "right");
 }
 
 /** The styles that change how big a node's text renders, so measured sizes can be cached by them. */
@@ -84,8 +95,12 @@ export class Decorator {
 	/** Remove every decoration from a canvas (when the plugin unloads, or it isn't a mind map). */
 	undecorate(canvas: InternalCanvas): void {
 		canvas.wrapperEl.removeClass("mm-canvas");
-		for (const node of canvas.nodes.values()) clear(node.nodeEl, "mm-node");
+		for (const node of canvas.nodes.values()) {
+			clear(node.nodeEl, "mm-node");
+			if (node.nodeEl) setAttr(node.nodeEl, "mmHidden", undefined);
+		}
 		for (const edge of canvas.edges.values()) {
+			for (const el of [edge.lineGroupEl, edge.lineEndGroupEl]) if (el) setAttr(el, "mmHidden", undefined);
 			const restyled = edge.lineGroupEl?.dataset.mmEdgeStyle !== undefined;
 			clear(edge.lineGroupEl, "mm-edge");
 			clear(edge.lineEndGroupEl, "mm-edge");
@@ -103,11 +118,17 @@ export class Decorator {
 		}
 		const forest = buildForest(data);
 		const styles = resolveStyles(data, this.options(), forest);
-		const targets = new Map(data.edges.map((e) => [e.id, e.toNode]));
+		const ends = new Map(data.edges.map((e) => [e.id, e]));
+		const folded = foldedCounts(forest);
+		const hidden = (id: string | undefined) => forest.nodes.get(id ?? "")?.hidden === true;
 		for (const node of canvas.nodes.values()) {
 			const el = node.nodeEl;
 			const info = styles.get(node.id);
 			if (!el) continue;
+			const tree = forest.nodes.get(node.id);
+			setAttr(el, "mmHidden", tree?.hidden ? "" : undefined);
+			setAttr(el, "mmFolded", folded.has(node.id) ? String(folded.get(node.id)) : undefined);
+			setAttr(el, "mmSide", tree && folded.has(node.id) ? growSide(tree) : undefined);
 			if (!info) {
 				clear(el, "mm-node");
 				continue;
@@ -120,10 +141,13 @@ export class Decorator {
 			setVars(el, info.style, NODE_VARS);
 		}
 		for (const edge of canvas.edges.values()) {
-			const child = forest.nodes.get(targets.get(edge.id) ?? "");
+			const edgeData = ends.get(edge.id);
+			const child = forest.nodes.get(edgeData?.toNode ?? "");
 			const info = child && child.parentEdge === edge.id ? styles.get(child.id) : undefined;
+			const gone = hidden(edgeData?.fromNode) || hidden(edgeData?.toNode);
 			for (const el of [edge.lineGroupEl, edge.lineEndGroupEl]) {
 				if (!el) continue;
+				setAttr(el, "mmHidden", gone ? "" : undefined);
 				if (!info) {
 					clear(el, "mm-edge");
 					continue;

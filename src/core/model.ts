@@ -332,3 +332,15 @@ export function sameSideSiblings(forest: Forest, id: string): string[] {
 	const parent = getTreeNode(forest, node.parent);
 	return parent.children.filter((c) => forest.nodes.get(c)?.side === node.side);
 }
+
+/**
+ * For each folded node that is itself visible, the number of descendants it hides (its whole
+ * subtree below it, whatever is folded further down). This is the count the fold badge shows.
+ */
+export function foldedCounts(forest: Forest): Map<string, number> {
+	const out = new Map<string, number>();
+	for (const tree of forest.nodes.values()) {
+		if (tree.collapsed && !tree.hidden) out.set(tree.id, subtreeIds(forest, tree.id).length - 1);
+	}
+	return out;
+}
