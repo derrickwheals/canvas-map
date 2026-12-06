@@ -106,6 +106,11 @@ export function roleOf(tree: TreeNode): Role {
 	return tree.children.length > 0 ? "sub" : "leaf";
 }
 
+/** The styles that change how big a node's text renders: a size holds only while these do. */
+export function textMetrics(style: ResolvedStyle): string {
+	return [style.fontSize, style.fontWeight, style.borderWidth, style.shape].map((v) => v ?? "").join(",");
+}
+
 export function themeOf(data: CanvasData, options: StyleOptions = {}): Theme {
 	const id = typeof data.mindmap?.theme === "string" ? data.mindmap.theme : options.defaultTheme;
 	return themeById(id, options.themes);

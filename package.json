@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc --noEmit && node esbuild.config.mjs",
+    "build:cli": "tsc --noEmit && node esbuild.config.mjs --cli",
     "build:release": "tsc --noEmit && node esbuild.config.mjs --production --out=dist",
     "dev": "node esbuild.config.mjs --watch",
     "test": "vitest run",

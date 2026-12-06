@@ -13,7 +13,7 @@
  */
 
 import { buildForest, foldedCounts, type TreeNode } from "../core/model";
-import { resolveStyles, type NodeStyleInfo, type StyleOptions } from "../core/style";
+import { resolveStyles, textMetrics, type NodeStyleInfo, type StyleOptions } from "../core/style";
 import type { ResolvedStyle } from "../core/style/types";
 import type { CanvasData } from "../core/types";
 import { isMindmapCanvas, readData, type InternalCanvas, type InternalEdge } from "./canvas-bridge";
@@ -65,11 +65,6 @@ function tag(el: HTMLElement | SVGElement, info: NodeStyleInfo): void {
 function growSide(tree: TreeNode): string {
 	if (tree.layout === "down") return "down";
 	return tree.side ?? (tree.layout === "left" ? "left" : "right");
-}
-
-/** The styles that change how big a node's text renders, so measured sizes can be cached by them. */
-function metrics(style: ResolvedStyle): string {
-	return [style.fontSize, style.fontWeight, style.borderWidth, style.shape].map((v) => v ?? "").join(",");
 }
 
 export class Decorator {
@@ -137,7 +132,7 @@ export class Decorator {
 			tag(el, info);
 			setAttr(el, "mmShape", info.style.shape);
 			setAttr(el, "mmFill", info.style.fill === undefined ? undefined : "");
-			setAttr(el, "mmMetrics", metrics(info.style));
+			setAttr(el, "mmMetrics", textMetrics(info.style));
 			setVars(el, info.style, NODE_VARS);
 		}
 		for (const edge of canvas.edges.values()) {
