@@ -9,3 +9,4 @@ export * from "./navigate";
 export * from "./actions";
 export * from "./layout";
 export * from "./style";
+export * from "./outline";

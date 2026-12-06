@@ -158,10 +158,17 @@ All bindings can be changed in settings. Each one is also registered as an Obsid
 - Drag a subtree well away from the tree to **pin** it (manual position, `mindmap.pinned`). Layout then works around it, and a command un-pins it.
 - Edges the user draws by hand stay **relations** unless Alt is held, which makes a tree edge (reparent).
 
-### 4.4 Outline bridge (later phase)
+### 4.4 Outline bridge
 
 - Pasting a Markdown bulleted list onto a selected node creates the subtree.
 - Commands copy a subtree as a Markdown outline and export the map to a note. Brainstorming in a list and in the map then become the same activity.
+
+Decided while building phase 5:
+
+- A paste is taken as an outline only when every line is a bullet (`-`, `*`, `+`, `1.` or `1)`) or is indented under one, which continues that item's text on a new line. Anything else, and any paste into text being edited, is left to Obsidian. The items are appended as the node's last children, as one undo step, and the first one is selected.
+- A "Paste Markdown outline under selected node" command does the same from the clipboard, for the command palette and the mobile toolbar.
+- Copy and export write tab-indented `- ` bullets, folded parts included. File nodes are written as `[[path]]`, link nodes as their URL and groups as their label. Export writes every tree to a new note named after the canvas, next to it.
+- Pasted nodes are fitted to their text once they render. Nodes off screen aren't rendered, so they keep the default size until they are next edited or the tree is re-laid out while they're visible.
 
 ## 5. Automatic layout
 

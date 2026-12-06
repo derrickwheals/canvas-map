@@ -24,7 +24,8 @@ import { diffCanvas, isEmptyPatch } from "./core/diff";
 import { ACTIONS } from "./core/keymap";
 import { layoutCanvas, type Spacing } from "./core/layout";
 import { buildForest, layoutOf, subtreeIds, type Issue } from "./core/model";
-import { convertToMindmap, newMindmap, normalize, setLayout } from "./core/ops";
+import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout } from "./core/ops";
+import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
 import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
 import type { CanvasData, LayoutMode } from "./core/types";
 import { loadSettings, MIN_NODE_WIDTH, type MindmapSettings } from "./settings";
@@ -68,6 +69,8 @@ export default class CanvasMindmapPlugin extends Plugin {
 			this.registerDomEvent(win, "keydown", keyboard.onKeyDown, { capture: true });
 			this.registerDomEvent(win, "keyup", keyboard.onKeyUp, { capture: true });
 			this.registerDomEvent(win, "pointerdown", keyboard.onPointerDown, { capture: true });
+			// Ahead of the canvas's own paste, which would add the text as a free-standing node.
+			this.registerDomEvent(win, "paste", this.onPaste, { capture: true });
 		};
 		listen(window);
 		this.registerEvent(this.app.workspace.on("window-open", (workspaceWindow) => listen(workspaceWindow.win)));
@@ -103,6 +106,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 
 		this.registerNodeCommands();
 		this.registerLayoutCommands();
+		this.registerOutlineCommands();
 		this.addCommand({ id: "new-mindmap", name: "New mind map", callback: () => void this.createMindmap() });
 		this.addCommand({
 			id: "convert-canvas",
@@ -205,6 +209,103 @@ export default class CanvasMindmapPlugin extends Plugin {
 		if (isEmptyPatch(patch)) return false;
 		applyPatch(canvas, patch);
 		return true;
+	}
+
+	/**
+	 * Pasting a Markdown bulleted list onto a selected mind-map node adds it as a subtree there
+	 * (proposal 4.4). Any other paste, or a paste into text being edited, is left to Obsidian.
+	 */
+	private readonly onPaste = (event: ClipboardEvent): void => {
+		const canvas = this.editableMindmap();
+		if (!canvas) return;
+		const target = event.target instanceof Element ? event.target : null;
+		if (target?.closest("input, textarea, [contenteditable=''], [contenteditable='true']")) return;
+		if (target && !canvas.wrapperEl.contains(target) && target !== target.ownerDocument.body) return;
+		const node = this.controller.target(canvas);
+		if (!node || node.isEditing) return;
+		const items = parseOutline(event.clipboardData?.getData("text/plain") ?? "");
+		if (!items) return;
+		event.preventDefault();
+		event.stopImmediatePropagation();
+		this.pasteOutline(canvas, node.id, items);
+	};
+
+	/** Add an outline under a node as one undo step, then fit the new nodes to their text. */
+	private pasteOutline(canvas: InternalCanvas, parentId: string, items: OutlineItem[]): void {
+		const before = new Set(canvas.nodes.keys());
+		const root = buildForest(readData(canvas)).nodes.get(parentId)?.root;
+		let focus: string | null = null;
+		const changed = this.change(
+			canvas,
+			(d) => {
+				const result = pasteOutline(normalize(d).data, parentId, items);
+				focus = result.focus;
+				return result.data;
+			},
+			root === undefined ? undefined : [root],
+		);
+		if (!changed) return;
+		this.autoLayout.refitSoon(canvas, [...canvas.nodes.keys()].filter((id) => !before.has(id)));
+		if (focus !== null) focusNode(canvas, focus, false);
+	}
+
+	private registerOutlineCommands(): void {
+		this.addCommand({
+			id: "copy-outline",
+			name: "Copy selected subtree as Markdown outline",
+			checkCallback: (checking) => {
+				const canvas = activeCanvas(this.app);
+				const node = canvas && isMindmapCanvas(canvas) ? this.controller.target(canvas) : null;
+				if (!canvas || !node) return false;
+				if (!checking) {
+					const text = subtreeOutline(readData(canvas), node.id);
+					navigator.clipboard.writeText(text).then(
+						() => new Notice(`Copied ${text.split("\n").filter((l) => /^\t*- /.test(l)).length} items as an outline.`),
+						() => new Notice("Couldn't copy to the clipboard."),
+					);
+				}
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "paste-outline",
+			name: "Paste Markdown outline under selected node",
+			checkCallback: (checking) => {
+				const canvas = this.editableMindmap();
+				const node = canvas && this.controller.target(canvas);
+				if (!canvas || !node) return false;
+				if (!checking) {
+					navigator.clipboard.readText().then(
+						(text) => {
+							const items = parseOutline(text);
+							if (items) this.pasteOutline(canvas, node.id, items);
+							else new Notice("The clipboard doesn't hold a bulleted list.");
+						},
+						() => new Notice("Couldn't read the clipboard."),
+					);
+				}
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "export-outline",
+			name: "Export mind map to a note",
+			checkCallback: (checking) => {
+				const canvas = activeCanvas(this.app);
+				if (!canvas || !isMindmapCanvas(canvas) || !canvas.view.file) return false;
+				if (!checking) void this.exportOutline(canvas.view.file.path, canvasOutline(readData(canvas)));
+				return true;
+			},
+		});
+	}
+
+	/** Write the outline to a new note next to the canvas, named after it, and open it in a new tab. */
+	private async exportOutline(canvasPath: string, outline: string): Promise<void> {
+		const base = canvasPath.replace(/\.canvas$/, "");
+		let path = normalizePath(`${base}.md`);
+		for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base} ${i}.md`);
+		const file = await this.app.vault.create(path, `${outline}\n`);
+		await this.app.workspace.getLeaf("tab").openFile(file, { active: true });
 	}
 
 	private registerLayoutCommands(): void {

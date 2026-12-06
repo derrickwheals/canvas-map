@@ -24,6 +24,7 @@ import {
 	type IssueKind,
 	type TreeNode,
 } from "./model";
+import type { OutlineItem } from "./outline";
 import {
 	DEFAULT_LAYOUT,
 	type BranchSide,
@@ -299,6 +300,25 @@ export function addChild(data: CanvasData, parentId: string, options: OpOptions 
 	const d = new Draft(data, options);
 	const id = insertNewNode(d, parentId, options.index, options.text ?? "");
 	return d.result(id);
+}
+
+/**
+ * Paste a Markdown outline (proposal 4.4): each item becomes a text node, appended under
+ * `parentId` with the outline's nesting. Expands a collapsed parent. Selects the first new node.
+ */
+export function pasteOutline(data: CanvasData, parentId: string, items: readonly OutlineItem[], options: OpOptions = {}): OpResult {
+	const d = new Draft(data, options);
+	d.tree(parentId);
+	if (items.length === 0) return d.result(parentId);
+	let first: string | null = null;
+	const add = (parent: string, item: OutlineItem): void => {
+		const id = insertNewNode(d, parent, undefined, item.text);
+		first ??= id;
+		d.reindex();
+		for (const child of item.children) add(id, child);
+	};
+	for (const item of items) add(parentId, item);
+	return d.result(first);
 }
 
 /**

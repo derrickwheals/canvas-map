@@ -292,6 +292,27 @@ const styleScenario = `(async () => {
 		await key("z", ["meta"]); await sleep(300); await settle();
 		fold.undone = { Ramen: shown("Ramen"), folded: nodeEl("Food").dataset.mmFolded ?? null };
 
+		// Paste a bulleted list onto Budget: a subtree, fitted to its text, undone with one Cmd+Z.
+		select("Budget"); await settle();
+		const clip = new DataTransfer();
+		clip.setData("text/plain", "- Flights\\n\\t- Seat\\n- Hotel");
+		canvas().wrapperEl.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clip, bubbles: true, cancelable: true }));
+		for (let i = 0; i < 4; i++) await settle();
+		const pasteData = canvas().getData();
+		const kids = (data, text) => { const id = data.nodes.find((n) => n.text === text)?.id; return data.edges.filter((e) => e.fromNode === id && e.mindmap?.tree).map((e) => data.nodes.find((n) => n.id === e.toNode)?.text); };
+		const paste = { budget: kids(pasteData, "Budget"), flights: kids(pasteData, "Flights"), fit: ["Flights", "Seat", "Hotel"].map((t) => { const b = boxes()[t]; const n = canvas().nodes.get(b.id); return { t, width: b.width, rendered: !!n?.child?.previewMode?.renderer?.previewEl?.isShown?.() }; }), selectedText: state().selectedText, count: pasteData.nodes.length };
+		await key("z", ["meta"]); await sleep(300); await settle();
+		paste.undone = canvas().getData().nodes.length;
+
+		// Export the map to a note next to the canvas.
+		app.commands.executeCommandById("canvas-mindmap:export-outline");
+		await sleep(500);
+		const notePath = file.replace(/\\.canvas$/, ".md");
+		const note = app.vault.getAbstractFileByPath(notePath);
+		const exported = note ? await app.vault.read(note) : null;
+		if (note) { app.workspace.activeLeaf.detach(); await app.vault.delete(note); }
+		await sleep(300);
+
 		// A level rule through the style panel: level 2 font size.
 		const canvasLeaf = app.workspace.getMostRecentLeaf();
 		app.commands.executeCommandById("canvas-mindmap:open-style-panel");
@@ -328,7 +349,7 @@ const styleScenario = `(async () => {
 
 		for (const leaf of app.workspace.getLeavesOfType("canvas-mindmap-style")) leaf.detach();
 		await sleep(2500);
-		return JSON.stringify({ ok: true, file, initial, baked, fold, level, branch, undone, theme, themeUndone, elbow });
+		return JSON.stringify({ ok: true, file, initial, baked, fold, paste, exported, level, branch, undone, theme, themeUndone, elbow });
 	} catch (e) {
 		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
 	} finally {
@@ -359,6 +380,10 @@ if (!sty.ok) {
 		["fold: Mod+. hides the children and their branch lines", sty.fold.collapsed === true && !sty.fold.Ramen && !sty.fold.Sushi && sty.fold.Food && sty.fold.Places && sty.fold.edgeRamen === "none", sty.fold],
 		["fold: the folded node shows how many it hides", sty.fold.badge.content === '"2"' && sty.fold.badge.width > 0, sty.fold.badge],
 		["fold: one Cmd+Z unfolds", sty.fold.undone.Ramen && sty.fold.undone.folded === null, sty.fold.undone],
+		["outline: pasting a list onto a node adds it as a subtree", JSON.stringify(sty.paste.budget) === '["Flights","Hotel"]' && JSON.stringify(sty.paste.flights) === '["Seat"]' && sty.paste.selectedText === "Flights", sty.paste],
+		["outline: pasted nodes on screen are fitted to their text", sty.paste.fit.some((f) => f.rendered) && sty.paste.fit.every((f) => !f.rendered || f.width < 160), sty.paste.fit],
+		["outline: one Cmd+Z removes the pasted subtree", sty.paste.undone === sty.paste.count - 3, sty.paste],
+		["outline: export writes the map to a note", sty.exported === "- Trip\n\t- Food\n\t\t- Ramen\n\t\t- Sushi\n\t- Places\n\t\t- Kyoto\n\t- Budget\n", sty.exported],
 		["panel: a level rule restyles every node at that level", sty.level.Ramen.fontSize === "26px" && sty.level.Sushi.fontSize === "26px" && sty.level.Kyoto.fontSize === "26px" && sty.level.Food.fontSize !== "26px" && JSON.stringify(sty.level.rules) === JSON.stringify([{ match: { depth: 2 }, style: { fontSize: 26 } }]), sty.level],
 		["panel: a bigger font refits the node", sty.level.ramenBox.height > 30, sty.level.ramenBox],
 		["panel: a branch rule colours that branch only", sty.branch.Places.border === "rgb(18, 52, 86)" && sty.branch.Kyoto.border !== i.Kyoto.border && sty.branch.Food.border === i.Food.border && color(sty.branch.data, "Places") === "#123456", sty.branch],

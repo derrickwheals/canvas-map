@@ -40,6 +40,21 @@ export class AutoLayout {
 		win.requestAnimationFrame(() => win.requestAnimationFrame(() => this.flush()));
 	};
 
+	/**
+	 * Re-fit the trees holding these nodes once they have rendered, joining the latest undo step:
+	 * for nodes an action created with text in them (a pasted outline), which weren't on screen to
+	 * be measured when the action ran.
+	 */
+	refitSoon(canvas: InternalCanvas, ids: Iterable<string>): void {
+		const pending = this.pending.get(canvas) ?? new Set<string>();
+		for (const id of ids) pending.add(id);
+		this.pending.set(canvas, pending);
+		if (this.scheduled) return;
+		this.scheduled = true;
+		const win = canvas.wrapperEl.ownerDocument.defaultView ?? window;
+		win.requestAnimationFrame(() => win.requestAnimationFrame(() => this.flush()));
+	}
+
 	private flush(): void {
 		this.scheduled = false;
 		const pending = this.pending;
