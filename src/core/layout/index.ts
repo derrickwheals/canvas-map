@@ -9,7 +9,9 @@
  * - Descendants of a folded node are skipped. They move with the folded node, so they stay where
  *   they were relative to it.
  * - Tree edges get the `fromSide`/`toSide` of their branch's side.
- * - Measured sizes (`sizes`) are written to the nodes first, rounded up to whole units.
+ * - Sizes passed in (`sizes`) are written to the nodes first, rounded up to whole units. They are
+ *   taken to be measurements, which clear a node's `mindmap.estimated`, unless `estimated` says
+ *   they are guesses, which set it so that the plugin measures the node when it next loads it.
  */
 
 import { deepEqual } from "../equal";
@@ -24,8 +26,10 @@ export { tidyLayout, type TidyNode, type TidyPlacement, type TidySpacing } from 
 export interface LayoutOptions {
 	/** Spacing defaults (from the plugin's settings). The canvas's `mindmap.spacing` overrides them. */
 	spacing?: Partial<Spacing>;
-	/** Measured node sizes to write before laying out. Only nodes in the laid-out trees take them. */
+	/** Node sizes to write before laying out. Only nodes in the laid-out trees take them. */
 	sizes?: ReadonlyMap<string, Size>;
+	/** The sizes are guesses rather than measurements. */
+	estimated?: boolean;
 	/** The roots of the trees to lay out. Default: every tree. Ids that aren't roots are ignored. */
 	roots?: Iterable<string>;
 }
@@ -62,6 +66,15 @@ function treeIds(forest: Forest, root: string): string[] {
 	return out;
 }
 
+function markEstimated(node: CanvasNode, estimated: boolean): void {
+	if (estimated) {
+		node.mindmap = { ...node.mindmap, estimated: true };
+	} else if (node.mindmap && "estimated" in node.mindmap) {
+		delete node.mindmap.estimated;
+		if (Object.keys(node.mindmap).length === 0) delete node.mindmap;
+	}
+}
+
 export function layoutCanvas(input: CanvasData, options: LayoutOptions = {}): LayoutResult {
 	const data = structuredClone(input);
 	let forest = buildForest(data);
@@ -78,8 +91,10 @@ export function layoutCanvas(input: CanvasData, options: LayoutOptions = {}): La
 			for (const id of treeIds(forest, root)) {
 				const size = options.sizes.get(id);
 				if (!size || !(size.width > 0) || !(size.height > 0)) continue;
-				node(id).width = Math.ceil(size.width);
-				node(id).height = Math.ceil(size.height);
+				const sized = node(id);
+				sized.width = Math.ceil(size.width);
+				sized.height = Math.ceil(size.height);
+				markEstimated(sized, options.estimated === true);
 			}
 		}
 		// Sizes can change the order of siblings that have no `order` yet, so read the tree again.

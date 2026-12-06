@@ -26,10 +26,11 @@ import { Sizer } from "./adapter/measure";
 import { diffCanvas, isEmptyPatch } from "./core/diff";
 import { applyDrawnEdge, applyDrop } from "./core/drop";
 import { ACTIONS } from "./core/keymap";
-import { layoutCanvas, type Spacing } from "./core/layout";
-import { buildForest, layoutOf, subtreeIds, type Issue } from "./core/model";
+import type { Spacing } from "./core/layout";
+import { buildForest, layoutOf, type Issue } from "./core/model";
 import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout } from "./core/ops";
 import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
+import { place, prepare, treeNodeIds } from "./core/pipeline";
 import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
 import type { CanvasData, LayoutMode } from "./core/types";
 import { animation } from "./adapter/animate";
@@ -223,15 +224,11 @@ export default class CanvasMindmapPlugin extends Plugin {
 	private change(canvas: InternalCanvas, edit: (data: CanvasData) => CanvasData, roots?: string[], how: { amend?: boolean } = {}): boolean {
 		if (!how.amend) settleHistory(canvas);
 		const data = readData(canvas);
-		const options = this.styleOptions();
-		const changed = restyle(edit(adoptColors(data, options)), options);
+		const changed = prepare(data, edit, this.styleOptions());
 		// Styles change how big text renders, so decorate before measuring.
 		this.decorator.decorate(canvas, changed);
-		const forest = buildForest(changed);
-		const trees = roots ?? forest.roots;
-		const ids = trees.flatMap((r) => (forest.nodes.has(r) ? subtreeIds(forest, r) : []));
-		const sizes = this.sizer.sizes(canvas, ids);
-		const laid = layoutCanvas(changed, { roots: trees, sizes, spacing: this.spacing() }).data;
+		const sizes = this.sizer.sizes(canvas, treeNodeIds(changed, roots));
+		const laid = place(changed, { roots, sizes, spacing: this.spacing() });
 		const patch = diffCanvas(data, laid);
 		if (isEmptyPatch(patch)) return false;
 		if (how.amend) amendLatestStep(canvas, patch);

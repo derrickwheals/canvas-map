@@ -39,6 +39,8 @@ export interface NodeMindmap {
 	style?: Record<string, unknown>;
 	/** Keep this node where it is: layout places its subtree from it and leaves it out of its siblings. */
 	pinned?: boolean;
+	/** The node's size is a guess made without Obsidian. The plugin measures it and clears this. */
+	estimated?: boolean;
 	/** On a root only: this tree's layout, overriding the canvas's `mindmap.layout`. */
 	layout?: LayoutMode;
 	[key: string]: unknown;
