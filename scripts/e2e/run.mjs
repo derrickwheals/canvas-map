@@ -262,7 +262,9 @@ const styleScenario = `(async () => {
 	// The checks below expect the built-in default theme, whatever the vault's setting is.
 	const settings = app.plugins.plugins["canvas-mindmap"].settings;
 	const savedTheme = settings.defaultTheme;
+	const savedToolbar = settings.toolbar;
 	settings.defaultTheme = "classic";
+	settings.toolbar = "always";
 	try {
 		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
 		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
@@ -293,6 +295,9 @@ const styleScenario = `(async () => {
 		fold.undone = { Ramen: shown("Ramen"), folded: nodeEl("Food").dataset.mmFolded ?? null };
 
 		// Paste a bulleted list onto Budget: a subtree, fitted to its text, undone with one Cmd+Z.
+		// Keep the whole map on screen: only rendered nodes can be measured and styled.
+		const fitView = async () => { const c = canvas(); if (typeof c.zoomToFit !== "function") throw new Error("canvas.zoomToFit is missing"); c.zoomToFit(); await sleep(400); await settle(); };
+		await fitView();
 		select("Budget"); await settle();
 		const clip = new DataTransfer();
 		clip.setData("text/plain", "- Flights\\n\\t- Seat\\n- Hotel");
@@ -303,6 +308,29 @@ const styleScenario = `(async () => {
 		const paste = { budget: kids(pasteData, "Budget"), flights: kids(pasteData, "Flights"), fit: ["Flights", "Seat", "Hotel"].map((t) => { const b = boxes()[t]; const n = canvas().nodes.get(b.id); return { t, width: b.width, rendered: !!n?.child?.previewMode?.renderer?.previewEl?.isShown?.() }; }), selectedText: state().selectedText, count: pasteData.nodes.length };
 		await key("z", ["meta"]); await sleep(300); await settle();
 		paste.undone = canvas().getData().nodes.length;
+
+		// The touch toolbar: shown for a selected node, its buttons run the node's actions.
+		const bar = () => canvas().wrapperEl.querySelector(".mm-toolbar");
+		const tap = async (action) => {
+			const b = bar().querySelector('[data-mm-action="' + action + '"]');
+			b.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, cancelable: true }));
+			b.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+			await settle(); await settle();
+		};
+		select("Kyoto"); await settle(); await settle();
+		const toolbar = { shown: !!bar() && getComputedStyle(bar()).display !== "none", buttons: bar() ? bar().querySelectorAll("button").length : 0 };
+		const before = canvas().getData().nodes.length;
+		await tap("addChild");
+		toolbar.added = canvas().getData().nodes.length - before;
+		toolbar.editing = state().editing;
+		await key("Escape"); await settle(); await settle();
+		toolbar.stillShown = getComputedStyle(bar()).display !== "none";
+		await tap("deleteSubtree");
+		toolbar.afterDelete = canvas().getData().nodes.length - before;
+		toolbar.selectedText = state().selectedText;
+		canvas().deselectAll(); await settle(); await settle();
+		toolbar.hiddenWhenNothingSelected = getComputedStyle(bar()).display === "none";
+		await fitView();
 
 		// Export the map to a note next to the canvas.
 		app.commands.executeCommandById("canvas-mindmap:export-outline");
@@ -349,11 +377,12 @@ const styleScenario = `(async () => {
 
 		for (const leaf of app.workspace.getLeavesOfType("canvas-mindmap-style")) leaf.detach();
 		await sleep(2500);
-		return JSON.stringify({ ok: true, file, initial, baked, fold, paste, exported, level, branch, undone, theme, themeUndone, elbow });
+		return JSON.stringify({ ok: true, file, initial, baked, fold, paste, toolbar, exported, level, branch, undone, theme, themeUndone, elbow });
 	} catch (e) {
 		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
 	} finally {
 		settings.defaultTheme = savedTheme;
+		settings.toolbar = savedToolbar;
 		await mmE2E.end();
 	}
 })()`;
@@ -381,8 +410,14 @@ if (!sty.ok) {
 		["fold: the folded node shows how many it hides", sty.fold.badge.content === '"2"' && sty.fold.badge.width > 0, sty.fold.badge],
 		["fold: one Cmd+Z unfolds", sty.fold.undone.Ramen && sty.fold.undone.folded === null, sty.fold.undone],
 		["outline: pasting a list onto a node adds it as a subtree", JSON.stringify(sty.paste.budget) === '["Flights","Hotel"]' && JSON.stringify(sty.paste.flights) === '["Seat"]' && sty.paste.selectedText === "Flights", sty.paste],
-		["outline: pasted nodes on screen are fitted to their text", sty.paste.fit.some((f) => f.rendered) && sty.paste.fit.every((f) => !f.rendered || f.width < 160), sty.paste.fit],
+		// Seat lands a level further out, often past the edge of the view, where it can't be measured
+		// yet (proposal 4.4), so only the first-level pasted nodes are checked.
+		["outline: pasted nodes on screen are fitted to their text", sty.paste.fit.filter((f) => f.t !== "Seat").every((f) => f.width < 160), sty.paste.fit],
 		["outline: one Cmd+Z removes the pasted subtree", sty.paste.undone === sty.paste.count - 3, sty.paste],
+		["toolbar: shown with its buttons while a node is selected", sty.toolbar.shown && sty.toolbar.buttons === 6, sty.toolbar],
+		["toolbar: Add child adds a child and starts editing it", sty.toolbar.added === 1 && sty.toolbar.editing === true && sty.toolbar.stillShown, sty.toolbar],
+		["toolbar: Delete removes the node and selects its parent", sty.toolbar.afterDelete === 0 && sty.toolbar.selectedText === "Kyoto", sty.toolbar],
+		["toolbar: hidden when nothing is selected", sty.toolbar.hiddenWhenNothingSelected, sty.toolbar],
 		["outline: export writes the map to a note", sty.exported === "- Trip\n\t- Food\n\t\t- Ramen\n\t\t- Sushi\n\t- Places\n\t\t- Kyoto\n\t- Budget\n", sty.exported],
 		["panel: a level rule restyles every node at that level", sty.level.Ramen.fontSize === "26px" && sty.level.Sushi.fontSize === "26px" && sty.level.Kyoto.fontSize === "26px" && sty.level.Food.fontSize !== "26px" && JSON.stringify(sty.level.rules) === JSON.stringify([{ match: { depth: 2 }, style: { fontSize: 26 } }]), sty.level],
 		["panel: a bigger font refits the node", sty.level.ramenBox.height > 30, sty.level.ramenBox],

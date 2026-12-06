@@ -2,6 +2,7 @@ import { withDefaults, type Bindings } from "./core/keymap";
 import { DEFAULTS } from "./core/ops";
 import { DEFAULT_THEME } from "./core/style";
 import { DEFAULT_LAYOUT, type LayoutMode } from "./core/types";
+import type { ToolbarMode } from "./ui/mobile-toolbar";
 
 export interface MindmapSettings {
 	bindings: Bindings;
@@ -17,6 +18,8 @@ export interface MindmapSettings {
 	autoFit: boolean;
 	/** The widest a text node grows before its text wraps. */
 	maxNodeWidth: number;
+	/** When to show the touch toolbar for a selected node: on phones and tablets, always or never. */
+	toolbar: ToolbarMode;
 }
 
 export const MIN_NODE_WIDTH = 40;
@@ -28,7 +31,10 @@ export const DEFAULT_SETTINGS: Omit<MindmapSettings, "bindings"> = {
 	defaultTheme: DEFAULT_THEME,
 	autoFit: true,
 	maxNodeWidth: 360,
+	toolbar: "mobile",
 };
+
+const TOOLBAR_MODES: readonly ToolbarMode[] = ["mobile", "always", "never"];
 
 function number(value: unknown, fallback: number, min: number, max: number): number {
 	return typeof value === "number" && Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
@@ -46,5 +52,6 @@ export function loadSettings(stored: unknown): MindmapSettings {
 		defaultTheme: typeof raw.defaultTheme === "string" && raw.defaultTheme !== "" ? raw.defaultTheme : d.defaultTheme,
 		autoFit: typeof raw.autoFit === "boolean" ? raw.autoFit : d.autoFit,
 		maxNodeWidth: number(raw.maxNodeWidth, d.maxNodeWidth, MIN_NODE_WIDTH, 2000),
+		toolbar: TOOLBAR_MODES.includes(raw.toolbar as ToolbarMode) ? (raw.toolbar as ToolbarMode) : d.toolbar,
 	};
 }

@@ -30,6 +30,7 @@ import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOpti
 import type { CanvasData, LayoutMode } from "./core/types";
 import { loadSettings, MIN_NODE_WIDTH, type MindmapSettings } from "./settings";
 import { LayoutPicker } from "./ui/layout-picker";
+import { MobileToolbars } from "./ui/mobile-toolbar";
 import { MindmapSettingTab } from "./ui/settings-tab";
 import { STYLE_PANEL_VIEW, StylePanel } from "./ui/style-panel";
 import { ThemePicker } from "./ui/theme-picker";
@@ -46,6 +47,11 @@ export default class CanvasMindmapPlugin extends Plugin {
 	private readonly styleOptions = (): StyleOptions => ({ defaultTheme: this.settings.defaultTheme });
 	private readonly controller = new Controller({ sizer: this.sizer, spacing: this.spacing, style: this.styleOptions });
 	private readonly autoLayout = new AutoLayout({ sizer: this.sizer, spacing: this.spacing });
+	private readonly toolbars = new MobileToolbars({
+		enabled: () => this.settings.toolbar === "always" || (this.settings.toolbar === "mobile" && Platform.isMobile),
+		target: (canvas) => (canvas.readonly || !isMindmapCanvas(canvas) ? null : this.controller.target(canvas)),
+		perform: (canvas, node, action) => void this.controller.perform(canvas, node, action),
+	});
 	private readonly decorator = new Decorator(this.styleOptions);
 	private canvasHooked = false;
 	private edgesHooked = false;
@@ -103,6 +109,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 		this.register(() => {
 			for (const canvas of openCanvases(this.app)) this.decorator.undecorate(canvas);
 		});
+		this.register(() => this.toolbars.destroy());
 
 		this.registerNodeCommands();
 		this.registerLayoutCommands();
@@ -374,6 +381,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 		this.panelRefresh = window.requestAnimationFrame(() => {
 			this.panelRefresh = 0;
 			for (const leaf of this.app.workspace.getLeavesOfType(STYLE_PANEL_VIEW)) (leaf.view as StylePanel).refresh();
+			this.toolbars.update(openCanvases(this.app));
 		});
 	}
 

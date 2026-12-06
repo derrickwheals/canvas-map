@@ -233,7 +233,7 @@ Style properties for version 1: `color`/`fill` (with `"branch"` meaning "inherit
 - **Undo:** each operation is one history entry, layout moves included.
 - **External edits and sync:** when the file changes on disk, re-derive the tree. Never rewrite unless the user acts.
 - **Performance:** batch DOM writes and re-decorate only changed nodes. Test with a map of about 2,000 nodes.
-- **Mobile:** there is no Tab key on iOS, so the toolbar (child, sibling, delete, fold) shows when a mind-map node is selected.
+- **Mobile:** there is no Tab key on iOS, so the toolbar (child, sibling, delete, fold) shows when a mind-map node is selected. Built in phase 5 with six buttons: add child, add sibling, edit, move up a level (promote), fold and delete. Each runs the same action as its key, so it is one undo step. A setting shows it on phones and tablets (the default), always, or never. It sits at the bottom of the canvas and keeps taps from reaching the canvas, so pressing a button doesn't clear the selection or end editing.
 - **Other plugins:** Advanced Canvas and Canvas Mindmap patch the same internals. Detect them and warn, or test them together.
 
 ## 8. Prior art, and build vs. contribute

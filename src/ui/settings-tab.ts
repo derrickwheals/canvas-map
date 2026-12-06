@@ -95,6 +95,20 @@ export class MindmapSettingTab extends PluginSettingTab {
 				}),
 			);
 		numeric("maxNodeWidth", "Maximum node width", "Text wraps once a node is this wide.", 40);
+
+		new Setting(containerEl).setName("Touch").setHeading();
+		new Setting(containerEl)
+			.setName("Toolbar for the selected node")
+			.setDesc("Buttons to add a child or sibling, edit, move up a level, fold and delete, shown while a mind-map node is selected.")
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOptions({ mobile: "On phones and tablets", always: "Always", never: "Never" })
+					.setValue(settings.toolbar)
+					.onChange(async (value) => {
+						settings.toolbar = value as MindmapSettings["toolbar"];
+						await save();
+					}),
+			);
 	}
 
 	private renderAction(action: ActionInfo): void {

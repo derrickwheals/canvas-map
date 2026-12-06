@@ -137,3 +137,27 @@
 	left: 50%;
 	transform: translate(-50%, 6px);
 }
+
+/* Touch toolbar for the selected node (shown on phones and tablets by default). */
+.mm-toolbar {
+	position: absolute;
+	left: 50%;
+	bottom: calc(var(--size-4-4) + env(safe-area-inset-bottom, 0px));
+	transform: translateX(-50%);
+	z-index: var(--layer-popover);
+	display: flex;
+	gap: var(--size-4-1);
+	padding: var(--size-4-1);
+	border-radius: var(--radius-l);
+	background: var(--background-primary);
+	border: 1px solid var(--background-modifier-border);
+	box-shadow: var(--shadow-s);
+	touch-action: manipulation;
+}
+.mm-toolbar.is-hidden {
+	display: none;
+}
+.mm-toolbar-button {
+	min-width: 40px;
+	min-height: 40px;
+}
