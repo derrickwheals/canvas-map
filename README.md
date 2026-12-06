@@ -57,7 +57,7 @@ The colours are also written into the file's standard `color` fields, so the map
 
 ## Agents and scripts
 
-The `mindmap` command creates, reads and extends mind maps from Markdown bulleted lists, without Obsidian. It needs Node 18.3 or later. Build it from this repository with `npm ci && npm run build:cli`, which writes a single file with no dependencies, `dist/cli/mindmap.mjs`.
+The `mindmap` command creates, reads and extends mind maps from Markdown bulleted lists, without Obsidian. It needs Node 18.3 or later. Build it from this repository with `npm ci && npm run build:cli`, which writes a single file with no dependencies, `dist/cli/mindmap.mjs`. To set it up for an AI agent, see [Setting up an AI agent](#setting-up-an-ai-agent).
 
 ```bash
 node dist/cli/mindmap.mjs create --outline plan.md -o Plan.canvas      # a new map from a list ("-" reads standard input)
@@ -72,17 +72,38 @@ node dist/cli/mindmap.mjs validate Plan.canvas                         # check t
 
 Only Obsidian can measure text, so the command guesses node sizes. When you open such a map, or when it changes while open, the plugin fits those nodes to their text and lays the map out again, as an undo step of its own. This needs the setting that fits nodes to their text to be on. A change you made in the last couple of seconds, which Obsidian hasn't saved yet, is lost if the command writes the same file.
 
-For AI agents that read skills, such as Claude Code, [skill/canvas-map](skill/canvas-map/SKILL.md) says when and how to use the command. Link it into your skills folder, so that it finds the tool you built:
+### Setting up an AI agent
 
-```bash
-ln -s "$PWD/skill/canvas-map" ~/.claude/skills/canvas-map
-```
+An agent needs two things: the `mindmap` command, and the [canvas-map skill](skill/canvas-map/SKILL.md), which tells it when to use the command and how. The skill also tells it never to write the canvas JSON by hand. The command isn't on npm yet, so build it from this repository.
 
-To copy it instead, copy the tool in beside it:
+1. **Install the plugin in Obsidian** (optional, but recommended). The command can't measure text, so it estimates node sizes. The plugin fixes them when you open the map. Leave **Fit nodes to their text** on in the plugin's settings (it is on by default). Without the plugin, a map still opens as a coloured canvas, but long labels can be cut off.
+2. **Install Node 18.3 or later.** Check with `node --version`.
+3. **Build the command:**
 
-```bash
-cp -R skill/canvas-map ~/.claude/skills/ && cp dist/cli/mindmap.mjs ~/.claude/skills/canvas-map/
-```
+   ```bash
+   git clone https://github.com/derrickwheals/canvas-map.git
+   cd canvas-map
+   npm ci && npm run build:cli
+   node dist/cli/mindmap.mjs help    # check that it runs
+   ```
+
+4. **Install the skill** for agents that read skills, such as Claude Code. From the repository folder, link it into your skills folder:
+
+   ```bash
+   mkdir -p ~/.claude/skills
+   ln -s "$PWD/skill/canvas-map" ~/.claude/skills/canvas-map
+   ```
+
+   The skill follows the link back to the repository to find `dist/cli/mindmap.mjs`, so the repository has to stay where it is. To install it for one vault only, link it into `<vault>/.claude/skills/` instead. If you'd rather copy the skill than link it, put the command in the same folder, where the skill looks first:
+
+   ```bash
+   cp -R skill/canvas-map ~/.claude/skills/ && cp dist/cli/mindmap.mjs ~/.claude/skills/canvas-map/
+   ```
+
+5. **For agents without skills**, add a line to the instructions file the agent reads (such as `AGENTS.md` or `CLAUDE.md` in your vault) that points to both files by their full paths. For example: "To create or change a mind map (a `.canvas` file with a `mindmap` key), follow `/path/to/canvas-map/skill/canvas-map/SKILL.md`, and run the tool as `node /path/to/canvas-map/dist/cli/mindmap.mjs`."
+6. **Try it.** Start a new agent session in your vault and ask it to "make a mind map of planning a trip to Japan in Maps/Trip.canvas". The agent should write an outline, run `create`, and then run `validate`. Open the canvas in Obsidian to see the result.
+
+To update, run `git pull && npm ci && npm run build:cli` in the repository. A linked skill picks up the changes. A copied one needs copying again, with the command.
 
 ## Phones and tablets
 
