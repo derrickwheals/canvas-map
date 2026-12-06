@@ -28,6 +28,7 @@ import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout } from
 import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
 import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
 import type { CanvasData, LayoutMode } from "./core/types";
+import { animation } from "./adapter/animate";
 import { loadSettings, MIN_NODE_WIDTH, type MindmapSettings } from "./settings";
 import { LayoutPicker } from "./ui/layout-picker";
 import { MobileToolbars } from "./ui/mobile-toolbar";
@@ -63,6 +64,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 
 	override async onload(): Promise<void> {
 		this.settings = loadSettings(await this.loadData());
+		animation.enabled = this.settings.animate;
 		this.addSettingTab(new MindmapSettingTab(this.app, this));
 
 		const keyboard = new KeyboardHandler({

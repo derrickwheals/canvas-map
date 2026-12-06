@@ -18,6 +18,8 @@ export interface MindmapSettings {
 	autoFit: boolean;
 	/** The widest a text node grows before its text wraps. */
 	maxNodeWidth: number;
+	/** Animate nodes to their new places when the layout changes. */
+	animate: boolean;
 	/** When to show the touch toolbar for a selected node: on phones and tablets, always or never. */
 	toolbar: ToolbarMode;
 }
@@ -31,6 +33,7 @@ export const DEFAULT_SETTINGS: Omit<MindmapSettings, "bindings"> = {
 	defaultTheme: DEFAULT_THEME,
 	autoFit: true,
 	maxNodeWidth: 360,
+	animate: true,
 	toolbar: "mobile",
 };
 
@@ -52,6 +55,7 @@ export function loadSettings(stored: unknown): MindmapSettings {
 		defaultTheme: typeof raw.defaultTheme === "string" && raw.defaultTheme !== "" ? raw.defaultTheme : d.defaultTheme,
 		autoFit: typeof raw.autoFit === "boolean" ? raw.autoFit : d.autoFit,
 		maxNodeWidth: number(raw.maxNodeWidth, d.maxNodeWidth, MIN_NODE_WIDTH, 2000),
+		animate: typeof raw.animate === "boolean" ? raw.animate : d.animate,
 		toolbar: TOOLBAR_MODES.includes(raw.toolbar as ToolbarMode) ? (raw.toolbar as ToolbarMode) : d.toolbar,
 	};
 }

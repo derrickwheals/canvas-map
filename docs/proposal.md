@@ -169,6 +169,7 @@ Decided while building phase 5:
 - A "Paste Markdown outline under selected node" command does the same from the clipboard, for the command palette and the mobile toolbar.
 - Copy and export write tab-indented `- ` bullets, folded parts included. File nodes are written as `[[path]]`, link nodes as their URL and groups as their label. Export writes every tree to a new note named after the canvas, next to it.
 - Pasted nodes are fitted to their text once they render. Nodes off screen aren't rendered, so they keep the default size until they are next edited or the tree is re-laid out while they're visible.
+- Layout changes are animated FLIP-style: the canvas moves straight to the new positions, so the file, undo history and hit testing never see an in-between state, and each moved node is then drawn from its old place with an additive CSS `transform` that eases to nothing over 220 ms. Edges are redrawn at once, so the edges of moving nodes fade in rather than trail behind. Every change the plugin applies is animated (actions, refits, layout and style changes); Obsidian's own undo and redo are not. It is off when the system asks for reduced motion, when more than 400 nodes move, or when the "Animate layout changes" setting is off.
 
 ## 5. Automatic layout
 

@@ -302,12 +302,19 @@ const styleScenario = `(async () => {
 		const clip = new DataTransfer();
 		clip.setData("text/plain", "- Flights\\n\\t- Seat\\n- Hotel");
 		canvas().wrapperEl.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clip, bubbles: true, cancelable: true }));
+		// The re-layout animates: nodes that moved glide from where they were.
+		const nodeAnims = () => document.getAnimations().filter((a) => a.playState === "running" && a.effect?.target?.classList?.contains("canvas-node"));
+		await frame(); await frame();
+		const anim = { running: nodeAnims().length, additive: nodeAnims().every((a) => a.effect.composite === "add") };
 		for (let i = 0; i < 4; i++) await settle();
+		await sleep(250);
+		anim.after = nodeAnims().length;
 		const pasteData = canvas().getData();
 		const kids = (data, text) => { const id = data.nodes.find((n) => n.text === text)?.id; return data.edges.filter((e) => e.fromNode === id && e.mindmap?.tree).map((e) => data.nodes.find((n) => n.id === e.toNode)?.text); };
 		const paste = { budget: kids(pasteData, "Budget"), flights: kids(pasteData, "Flights"), fit: ["Flights", "Seat", "Hotel"].map((t) => { const b = boxes()[t]; const n = canvas().nodes.get(b.id); return { t, width: b.width, rendered: !!n?.child?.previewMode?.renderer?.previewEl?.isShown?.() }; }), selectedText: state().selectedText, count: pasteData.nodes.length };
 		await key("z", ["meta"]); await sleep(300); await settle();
 		paste.undone = canvas().getData().nodes.length;
+		paste.anim = anim;
 
 		// The touch toolbar: shown for a selected node, its buttons run the node's actions.
 		const bar = () => canvas().wrapperEl.querySelector(".mm-toolbar");
@@ -409,6 +416,7 @@ if (!sty.ok) {
 		["fold: Mod+. hides the children and their branch lines", sty.fold.collapsed === true && !sty.fold.Ramen && !sty.fold.Sushi && sty.fold.Food && sty.fold.Places && sty.fold.edgeRamen === "none", sty.fold],
 		["fold: the folded node shows how many it hides", sty.fold.badge.content === '"2"' && sty.fold.badge.width > 0, sty.fold.badge],
 		["fold: one Cmd+Z unfolds", sty.fold.undone.Ramen && sty.fold.undone.folded === null, sty.fold.undone],
+		["animation: nodes moved by a re-layout glide there, then stop", sty.paste.anim.running > 0 && sty.paste.anim.additive && sty.paste.anim.after === 0, sty.paste.anim],
 		["outline: pasting a list onto a node adds it as a subtree", JSON.stringify(sty.paste.budget) === '["Flights","Hotel"]' && JSON.stringify(sty.paste.flights) === '["Seat"]' && sty.paste.selectedText === "Flights", sty.paste],
 		// Seat lands a level further out, often past the edge of the view, where it can't be measured
 		// yet (proposal 4.4), so only the first-level pasted nodes are checked.

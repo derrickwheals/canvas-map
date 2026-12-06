@@ -2,6 +2,7 @@ import { BUILTIN_THEMES } from "../core/style";
 import { PluginSettingTab, Setting, type App } from "obsidian";
 import { ACTIONS, actionInfo, findConflicts, parseBindingList, type ActionInfo, type KeyMode } from "../core/keymap";
 import { layoutNames } from "../core/layout";
+import { animation } from "../adapter/animate";
 import type CanvasMindmapPlugin from "../main";
 import { DEFAULT_SETTINGS, type MindmapSettings } from "../settings";
 
@@ -95,6 +96,16 @@ export class MindmapSettingTab extends PluginSettingTab {
 				}),
 			);
 		numeric("maxNodeWidth", "Maximum node width", "Text wraps once a node is this wide.", 40);
+		new Setting(containerEl)
+			.setName("Animate layout changes")
+			.setDesc("Nodes glide to their new places when the map is re-laid out. Off when the system asks for reduced motion.")
+			.addToggle((toggle) =>
+				toggle.setValue(settings.animate).onChange(async (value) => {
+					settings.animate = value;
+					animation.enabled = value;
+					await save();
+				}),
+			);
 
 		new Setting(containerEl).setName("Touch").setHeading();
 		new Setting(containerEl)

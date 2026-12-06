@@ -9,6 +9,7 @@ import { ItemView, type App, type Scope, type View } from "obsidian";
 import { deepEqual } from "../core/equal";
 import type { CanvasPatch } from "../core/diff";
 import type { CanvasData } from "../core/types";
+import { animateMoves, positionsBefore } from "./animate";
 
 export interface BBox {
 	minX: number;
@@ -184,8 +185,10 @@ function applyChanges(canvas: InternalCanvas, patch: CanvasPatch): void {
 		const live = canvas.nodes.get(n.id);
 		if (live) sizeBefore.set(n.id, `${live.width}x${live.height}`);
 	}
+	const before = positionsBefore(canvas, patch.nodes.updated.map((n) => n.id));
 	// importData upserts by id and, with clear = false, leaves everything else alone.
 	if (nodes.length > 0 || edges.length > 0) canvas.importData({ nodes, edges }, false);
+	animateMoves(canvas, before);
 	if (patch.mindmap) {
 		// requestSave rebuilds canvas.data from `{ ...canvas.data, nodes, edges }`. Replace the object
 		// rather than change it: after a step is recorded (or undone), canvas.data *is* that history
