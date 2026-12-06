@@ -16,10 +16,10 @@ An Obsidian plugin that turns an ordinary `.canvas` file into a MindNode-style m
 JSON Canvas has no notion of hierarchy, so the tree is defined by edges:
 
 - A **tree edge** is an edge whose `fromNode` is the parent and whose `toNode` is the child. Each node has at most one incoming tree edge.
-- A **root** is a node with no incoming tree edge and at least one outgoing tree edge, or a node explicitly marked as a root.
+- A **root** is any node in the tree with no incoming tree edge. That covers a node with outgoing tree edges, a node explicitly marked as a root (which never gets a parent), a single node with no edges, and a node whose only edges are relations, so every node can grow with Tab.
 - Any other edge is a **relation** (a cross-link). It is drawn as usual but ignored by layout and navigation.
 - One canvas can hold several roots, and so several mind maps. Each tree is laid out on its own and anchored at its root's position.
-- No free-form content in a mind-map canvas. A node with no edges at all is a new single-node tree (its own root), so it can grow with Tab. Groups aren't created or laid out in version 1. If a mind-map canvas is opened and contains a group or a node the rules can't place, the plugin shows a notice and leaves it untouched rather than guessing.
+- No free-form content in a mind-map canvas. A node with no edges at all is a new single-node tree (its own root), so it can grow with Tab. Groups aren't created or laid out in version 1. If a mind-map canvas is opened and contains a group, the plugin shows a notice and leaves the group untouched rather than guessing. Edges to and from groups are relations.
 
 Sibling order is stored explicitly. Without that, order would fall back to sorting by `y` (or `x` in a downward layout), which is what a plain canvas implies.
 

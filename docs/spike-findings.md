@@ -36,7 +36,8 @@ Run on 2026-12-06 against Obsidian 1.15.1 (macOS, desktop). The spike plugin is 
 - `canvas.requestSave()` is `this.data = this.getData(); this.requestPushHistory(this.data); this.view.requestSave()`. `requestPushHistory` is **debounced**.
 - **Gotcha:** calling `canvas.pushHistory(...)` as well records a duplicate entry, so one undo steps back to an identical state and appears to do nothing. With `importData` followed by `requestSave()` only, the add-child operation was exactly one undo step (4→5→4 nodes, 3→4→3 edges).
 - History is `canvas.history = { data, current, max: 100 }`, and `canvas.undo()` calls `applyHistory`, which re-imports a full snapshot with `clear = true`.
-- Because the push is debounced, several operations in quick succession (for example, add child then layout) will combine into one undo step. That's what we want, but it also means an undo pressed within the debounce window could miss the latest change. Measure the delay in phase 1.
+- Because the push is debounced, several operations in quick succession (for example, add child then layout) will combine into one undo step. That's what we want, but it also means an undo pressed within the debounce window could miss the latest change.
+- **Measured in phase 1** (read from the running app's code, 1.15.1): the canvas constructor sets `this.requestPushHistory = debounce(this.pushHistory.bind(this), 250, true)`, so the push happens 250 ms after the last call, and every call restarts the timer. `canvas.undo()` is `history.canUndo() && this.applyHistory(history.undo())`: it does **not** flush a pending push, so Cmd+Z within 250 ms of an operation undoes the step before it. The debouncer exposes `run()` and `cancel()`. Because the core produces a whole operation (layout included) as one patch, the bridge can call `canvas.requestSave()` and then `canvas.requestPushHistory.run()` to record the step at once. Verify in phase 2 that this records exactly one step.
 
 ## Confirmed internal surface (Obsidian 1.15.1)
 
@@ -55,7 +56,7 @@ Run on 2026-12-06 against Obsidian 1.15.1 (macOS, desktop). The spike plugin is 
 1. Real typing (not CDP) in a node: Tab and Enter while editing, Esc to leave editing. Esc didn't work under CDP, but focus had moved to `<body>` because of the scripting, so that result says nothing about real use.
 2. IME composition (e.g. Japanese input): Enter that confirms a composition must not create a node. The handler checks `e.isComposing`, but this is untested.
 3. Mobile, and how the plugin behaves alongside Advanced Canvas and the Canvas Mindmap plugin.
-4. How long the `requestPushHistory` debounce is.
+4. ~~How long the `requestPushHistory` debounce is.~~ 250 ms, measured in phase 1 (see Undo above).
 
 ## How to rerun
 
