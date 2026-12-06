@@ -1,5 +1,7 @@
 # Push a tag that matches manifest.json's version exactly (no "v" prefix), e.g. `git push origin 0.1.0`,
 # and this builds the plugin and opens a draft GitHub release with the three files Obsidian installs.
+# If the repository has an NPM_TOKEN secret, it also publishes the command-line tool to npm as
+# canvas-map-cli, at once (not as a draft).
 name: Release
 
 on:
@@ -19,6 +21,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
+          registry-url: https://registry.npmjs.org
       - run: npm ci
       - name: Check the tag matches the manifest
         run: |
@@ -33,3 +36,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${GITHUB_REF_NAME}" --draft --title "${GITHUB_REF_NAME}" --generate-notes dist/main.js dist/manifest.json dist/styles.css
+      - name: Publish the command-line tool to npm
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -z "$NODE_AUTH_TOKEN" ]; then
+            echo "No NPM_TOKEN secret: not publishing canvas-map-cli."
+            exit 0
+          fi
+          npm run build:cli-package
+          if [ -n "$(npm view "canvas-map-cli@${GITHUB_REF_NAME}" version 2>/dev/null)" ]; then
+            echo "canvas-map-cli ${GITHUB_REF_NAME} is already on npm."
+            exit 0
+          fi
+          npm publish ./dist/cli

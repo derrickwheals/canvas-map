@@ -93,3 +93,22 @@ Each step ends with `npm run check` green and is committed on its own.
 - `node scripts/e2e/run.mjs` passes, including the re-fit-on-open checks.
 - A map made by `mindmap create` opens in Obsidian with no issues notice, its layout matches a pasted copy of the same outline once re-fitted, and viewed without the plugin (with the plugin disabled) it shows a coloured tree.
 - The skill trial: all four prompts produce valid maps (`validate` exits 0) with no hand-written coordinates.
+
+## 5. As built
+
+Added after the work, 2026-12-07. The decisions in section 1 were all taken as recommended. Where the work differs from the plan:
+
+- **Estimates** use a table of character widths rather than one average, which couldn't stay within 25% for both narrow and wide text. `add` and `relayout` also re-estimate nodes whose font or border changed with the theme or their depth, and `convert` estimates every text node.
+- **Calibration** is its own mode, `node scripts/e2e/run.mjs --calibrate`, and runs no other checks.
+- **Re-fit on open** wraps `canvas.setData`, which runs on opening a canvas and on an outside change to its file, and not on undo. So a map the tool changes while it is open is fitted too, and an undone fit stays undone. It uses its own pass rather than `refitSoon`, because most nodes of a large map have to be rendered before they can be measured.
+- **Auto-fit was wrong in the plugin** before this work: Obsidian pads a node's text by more the taller the node is, so fitted heights varied and a tall node lost its last lines. Fixed in `measure.ts`; see `spike-findings.md`.
+- **The skill** only runs `npx` after checking that the npm package is this repository's, because the name is unclaimed until it is published.
+- **npm** has not been published to. The `Release` workflow publishes only when the repository has an `NPM_TOKEN` secret.
+
+### Skill trial
+
+A fresh agent with only the skill was given the four prompts. `test/fixtures/sample.canvas` isn't a mind map (it has a group, so `convert` refuses it), so adding a branch was tried on a copy of `spike.canvas`, and `sample.canvas` was given as a fifth prompt. All four maps passed `validate`, with no hand-written canvas JSON, and `sample.canvas` was left unchanged.
+
+Gaps it reported, now covered in the skill: what to offer when `convert` refuses; that `add` and `convert` move and recolour existing nodes; whether `convert` replaces the file; where to put a new map; reading multi-line text in `outline`; and a vault without the plugin. Two messages from the tool were also fixed: the reason given for refusing a canvas with a group, and the suggestion to `convert` a canvas without saying it must be a set of trees.
+
+A map opened without the plugin shows a coloured tree, but the smallest nodes cut off the end of their text, because Obsidian draws it at 16 px and the `classic` theme sizes them for 14 px. Maps the plugin fits itself do the same, so this was left as it is.

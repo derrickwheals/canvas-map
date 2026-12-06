@@ -1,6 +1,6 @@
 # Agent tooling: proposal
 
-Status: deferred until the plugin itself is complete (after phase 5). Written 2026-12-06.
+Status: implemented, following [the implementation plan](agent-tooling-plan.md), which records the decisions taken on section 4 and what changed along the way. The tool is in `src/cli/`, the skill in `skill/`, and the npm package is not published yet. Written 2026-12-06.
 
 A command-line tool and a matching skill that let an AI agent create, read and extend Canvas Mindmap canvases, producing files the plugin opens as proper mind maps rather than flat canvases.
 
