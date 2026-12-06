@@ -141,6 +141,50 @@
 		return false;
 	}
 
-	window.mmE2E = { key, type, state, outline, sleep, canvas, editorReady, begin, end, boxes, overlaps };
+	/** A point on a node's element, in client coordinates: `fx`, `fy` are fractions of its box. */
+	function pointOn(text, fx = 0.5, fy = 0.5) {
+		const node = [...canvas().nodes.values()].find((n) => n.text === text);
+		if (!node) throw new Error(`No node "${text}"`);
+		const r = node.nodeEl.getBoundingClientRect();
+		return { x: r.left + r.width * fx, y: r.top + r.height * fy };
+	}
+
+	/**
+	 * Drag with the mouse from one client point to another, in steps, as a hand would. `during`
+	 * runs just before the button is released, to look at the page mid-drag.
+	 */
+	async function drag(from, to, mods = [], during = null) {
+		const modifiers = mods.reduce((m, x) => m | MOD[x], 0);
+		const mouse = (type, p, extra = {}) => dbg.sendCommand("Input.dispatchMouseEvent", { type, x: p.x, y: p.y, modifiers, pointerType: "mouse", ...extra });
+		await mouse("mouseMoved", from);
+		await mouse("mousePressed", from, { button: "left", buttons: 1, clickCount: 1 });
+		await sleep(50);
+		const steps = 12;
+		for (let i = 1; i <= steps; i++) {
+			const p = { x: from.x + ((to.x - from.x) * i) / steps, y: from.y + ((to.y - from.y) * i) / steps };
+			await mouse("mouseMoved", p, { button: "left", buttons: 1 });
+			await sleep(16);
+		}
+		const seen = during ? during() : undefined;
+		await mouse("mouseReleased", to, { button: "left", buttons: 0, clickCount: 1 });
+		await sleep(400);
+		return seen;
+	}
+
+	/**
+	 * The centre of one of a node's connection points (top, right, bottom, left). The canvas draws
+	 * them in one shared overlay for the node under the mouse, so hover the node first.
+	 */
+	async function connectionPoint(text, side) {
+		const p = pointOn(text);
+		await dbg.sendCommand("Input.dispatchMouseEvent", { type: "mouseMoved", x: p.x, y: p.y, pointerType: "mouse" });
+		await sleep(150);
+		const el = canvas().wrapperEl.querySelector(`.canvas-node-connection-point[data-side="${side}"]`);
+		if (!el) throw new Error(`No ${side} connection point on "${text}"`);
+		const r = el.getBoundingClientRect();
+		return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+	}
+
+	window.mmE2E = { key, type, state, outline, sleep, canvas, editorReady, begin, end, boxes, overlaps, pointOn, drag, connectionPoint };
 	return "driver installed";
 })();

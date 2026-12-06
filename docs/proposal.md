@@ -80,6 +80,7 @@ src/
     keymap.ts           # actions, default bindings, parsing and matching key combos
     navigate.ts         # arrow-key navigation, with last-visited child memory
     actions.ts          # action + data + selected node -> new data, focus, start editing?
+    drop.ts             # drop target under the pointer; drop -> reparent, reorder or pin; drawn edges
   adapter/              # the only code that touches Obsidian canvas internals
     canvas-bridge.ts    # find the active canvas, read data, apply patch, select, start editing, history
     controller.ts       # one action: read, measure, run, diff, apply as one undo step, focus
@@ -87,6 +88,7 @@ src/
     measure.ts          # fit text nodes to their rendered text, with a cache by text
     auto-layout.ts      # after editing ends: re-fit and re-lay out the tree, joining the last undo step
     dom-decorator.ts    # adds data-mm-* attributes and classes to node/edge elements
+    drag.ts             # follows Obsidian's drags: drop-target highlight, drops, hand-drawn edges
   ui/
     settings-tab.ts     # key bindings, default layout, spacing, auto-fit
     layout-picker.ts    # the "Change layout" picker
@@ -169,6 +171,10 @@ Decided while building phase 5:
 - A "Paste Markdown outline under selected node" command does the same from the clipboard, for the command palette and the mobile toolbar.
 - Copy and export write tab-indented `- ` bullets, folded parts included. File nodes are written as `[[path]]`, link nodes as their URL and groups as their label. Export writes every tree to a new note named after the canvas, next to it.
 - Pasted nodes are fitted to their text once they render. Nodes off screen aren't rendered, so they keep the default size until they are next edited or the tree is re-laid out while they're visible.
+- Dragging follows Obsidian's own drag (`handleDragWithPan`, wrapped on the canvases' prototype), so the drag itself is unchanged and the plugin only adds to it. While one tree node is dragged, the node under the pointer is highlighted with where the drop would go. The middle of a node means "make it the last child", and the leading or trailing quarter along the siblings' axis (top and bottom, or left and right in the `down` layout) means "put it before or after". All of a root means "child", on the side of the root the pointer is on. Nodes in the dragged subtree and folded-away nodes are never targets.
+- A drop with no target pins the node where it lands if it moved at least 40 units and ended up clear of the rest of its tree. Otherwise layout puts it back. A pinned node stays pinned wherever it is dropped in space, and dropping it onto a node unpins it. A dragged root just moves, and its tree follows it.
+- Obsidian has saved the drag but not yet recorded its undo step when the drop is handled, so the reparent, pin or relayout amends that step: one undo reverses the drag and its result together. A drag with Obsidian's duplicate modifier (Alt on macOS, Ctrl elsewhere) copies nodes and is left alone. So are resizes, which also mark the node as dragging but change its size.
+- An edge drawn between two existing nodes is marked a relation (`mindmap.tree: false`), so it never becomes a tree edge by inference. With Alt held as it is dropped, it is removed instead and the target moves under the source, with its subtree, unless that would make a cycle, in which case it stays a relation. An edge dropped in empty space, where Obsidian offers to create a card, is left to inference, which makes the new card a child of the source.
 - Layout changes are animated FLIP-style: the canvas moves straight to the new positions, so the file, undo history and hit testing never see an in-between state, and each moved node is then drawn from its old place with an additive CSS `transform` that eases to nothing over 220 ms. Edges are redrawn at once, so the edges of moving nodes fade in rather than trail behind. Every change the plugin applies is animated (actions, refits, layout and style changes); Obsidian's own undo and redo are not. It is off when the system asks for reduced motion, when more than 400 nodes move, or when the "Animate layout changes" setting is off.
 
 ## 5. Automatic layout

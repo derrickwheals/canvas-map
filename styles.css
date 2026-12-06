@@ -161,3 +161,22 @@
 	min-width: 40px;
 	min-height: 40px;
 }
+
+/* Drag and drop (proposal 4.3): the node under a dragged node, and where the drop would go. */
+.canvas-node.mm-node[data-mm-drop="child"] > .canvas-node-container {
+	outline: 3px solid var(--interactive-accent);
+	outline-offset: 3px;
+}
+.canvas-node.mm-node[data-mm-drop="before"] > .canvas-node-container {
+	box-shadow: 0 -5px 0 0 var(--interactive-accent);
+}
+.canvas-node.mm-node[data-mm-drop="after"] > .canvas-node-container {
+	box-shadow: 0 5px 0 0 var(--interactive-accent);
+}
+/* In the down layout, siblings sit side by side. */
+.canvas-node.mm-node[data-mm-drop="before"][data-mm-axis="x"] > .canvas-node-container {
+	box-shadow: -5px 0 0 0 var(--interactive-accent);
+}
+.canvas-node.mm-node[data-mm-drop="after"][data-mm-axis="x"] > .canvas-node-container {
+	box-shadow: 5px 0 0 0 var(--interactive-accent);
+}

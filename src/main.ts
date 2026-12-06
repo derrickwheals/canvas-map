@@ -2,11 +2,13 @@ import { normalizePath, Notice, Platform, Plugin, type TFile, type WorkspaceLeaf
 import { AutoLayout } from "./adapter/auto-layout";
 import {
 	activeCanvas,
+	amendLatestStep,
 	applyPatch,
 	focusNode,
 	interceptScope,
 	isMindmapCanvas,
 	onCanvasChange,
+	onDrag,
 	onEdgePath,
 	onEditingEnd,
 	onSelectionChange,
@@ -18,9 +20,11 @@ import {
 } from "./adapter/canvas-bridge";
 import { Controller } from "./adapter/controller";
 import { Decorator, reshapeEdge } from "./adapter/dom-decorator";
+import { DragHandler } from "./adapter/drag";
 import { KeyboardHandler } from "./adapter/keyboard";
 import { Sizer } from "./adapter/measure";
 import { diffCanvas, isEmptyPatch } from "./core/diff";
+import { applyDrawnEdge, applyDrop } from "./core/drop";
 import { ACTIONS } from "./core/keymap";
 import { layoutCanvas, type Spacing } from "./core/layout";
 import { buildForest, layoutOf, subtreeIds, type Issue } from "./core/model";
@@ -54,6 +58,18 @@ export default class CanvasMindmapPlugin extends Plugin {
 		perform: (canvas, node, action) => void this.controller.perform(canvas, node, action),
 	});
 	private readonly decorator = new Decorator(this.styleOptions);
+	/** Drops and hand-drawn edges (proposal 4.3), each amended into the drag's own undo step. */
+	private readonly drag = new DragHandler({
+		isMac: Platform.isMacOS,
+		drop: (canvas, id, target, from) => {
+			const forest = buildForest(readData(canvas));
+			const roots = [forest.nodes.get(id)?.root, target ? forest.nodes.get(target.parent)?.root : undefined];
+			this.change(canvas, (d) => applyDrop(d, id, target, { from }).data, roots.filter((r): r is string => r !== undefined), { amend: true });
+		},
+		drawnEdge: (canvas, edgeId, alt) => {
+			this.change(canvas, (d) => applyDrawnEdge(d, edgeId, alt).data, undefined, { amend: true });
+		},
+	});
 	private canvasHooked = false;
 	private edgesHooked = false;
 	/** The most recently active canvas leaf, so the style panel still knows it while it has focus. */
@@ -171,6 +187,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 					}),
 				);
 				this.register(onSelectionChange(canvas, () => this.refreshPanelSoon()));
+				this.register(onDrag(canvas, this.drag.start));
 			}
 			if (!this.editingHooked) {
 				const sample = canvas.nodes.values().next().value;
@@ -199,11 +216,12 @@ export default class CanvasMindmapPlugin extends Plugin {
 
 	/**
 	 * Change the canvas with a pure function, then style it and lay out the given trees (all by
-	 * default), as one undo step. Colours set by hand are kept first (`adoptColors`). Returns false
+	 * default), as one undo step. Colours set by hand are kept first (`adoptColors`). With `amend`,
+	 * the change joins the latest undo step instead (a drag Obsidian has just saved). Returns false
 	 * if nothing changed.
 	 */
-	private change(canvas: InternalCanvas, edit: (data: CanvasData) => CanvasData, roots?: string[]): boolean {
-		settleHistory(canvas);
+	private change(canvas: InternalCanvas, edit: (data: CanvasData) => CanvasData, roots?: string[], how: { amend?: boolean } = {}): boolean {
+		if (!how.amend) settleHistory(canvas);
 		const data = readData(canvas);
 		const options = this.styleOptions();
 		const changed = restyle(edit(adoptColors(data, options)), options);
@@ -216,7 +234,8 @@ export default class CanvasMindmapPlugin extends Plugin {
 		const laid = layoutCanvas(changed, { roots: trees, sizes, spacing: this.spacing() }).data;
 		const patch = diffCanvas(data, laid);
 		if (isEmptyPatch(patch)) return false;
-		applyPatch(canvas, patch);
+		if (how.amend) amendLatestStep(canvas, patch);
+		else applyPatch(canvas, patch);
 		return true;
 	}
 

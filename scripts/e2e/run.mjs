@@ -232,6 +232,100 @@ if (!lay.ok) {
 	);
 }
 
+// Phase 5: drag and drop. Dropping a node onto another reparents it, onto a sibling's edge
+// reorders it, and into empty space pins it; an edge drawn with Alt makes a tree edge, one drawn
+// without stays a relation. Each is one undo step together with the drag itself.
+const dragScenario = `(async () => {
+	const { key, type, state, sleep, editorReady, boxes, outline, canvas, drag, pointOn, connectionPoint } = mmE2E;
+	await mmE2E.begin();
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	const settle = async () => { await frame(); await sleep(300); };
+	const select = (text) => { const c = canvas(); c.selectOnly(c.nodes.get(boxes()[text].id)); c.wrapperEl.focus(); };
+	// Obsidian floats a menu over the selected node, which can cover the node to be dragged.
+	const clear = async () => { canvas().deselectAll(); await sleep(100); };
+	const steps = () => Number(state().history.split("/")[0]);
+	const dropMark = (text) => canvas().nodes.get(boxes()[text].id).nodeEl.dataset.mmDrop;
+	try {
+		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+		const file = state().file;
+		await type("Trip");
+		await key("Tab"); await type("Plan");
+		await key("Tab"); await type("Flights");
+		await key("Enter"); await type("Hotels");
+		await key("Escape"); await settle();
+		select("Trip"); await key("Tab"); await type("Pack");
+		await key("Escape"); await settle();
+		select("Trip"); await key("Tab"); await type("Budget");
+		await key("Escape"); await settle();
+		const built = outline();
+
+		// Budget onto the middle of Plan: Budget becomes Plan's last child.
+		await clear();
+		let step0 = steps();
+		const childMark = await drag(pointOn("Budget"), pointOn("Plan"), [], () => dropMark("Plan"));
+		await settle();
+		const reparented = { outline: outline(), steps: steps() - step0, mark: childMark, markAfter: dropMark("Plan") ?? null };
+		await key("z", ["meta"]); await sleep(300); await settle();
+		const undone = outline();
+
+		// Hotels onto the top edge of Flights: Hotels moves before Flights.
+		await clear();
+		step0 = steps();
+		const beforeMark = await drag(pointOn("Hotels"), pointOn("Flights", 0.5, 0.1), [], () => dropMark("Flights"));
+		await settle();
+		const reordered = { outline: outline(), steps: steps() - step0, mark: beforeMark };
+
+		// Pack into empty space, well away from the tree: pinned where it was dropped.
+		await clear();
+		const packFrom = pointOn("Pack");
+		await drag(packFrom, { x: packFrom.x - 60, y: packFrom.y + 260 });
+		await settle();
+		const pack = boxes().Pack;
+		select("Trip"); await key("l", ["meta", "shift"]); await settle();
+		const packRelaid = boxes().Pack;
+
+		// An edge drawn from Pack to Budget with Alt: Budget moves under Pack.
+		await clear();
+		step0 = steps();
+		await drag(await connectionPoint("Pack", "bottom"), pointOn("Budget"), ["alt"]);
+		await settle();
+		const altEdge = { outline: outline(), steps: steps() - step0, edges: state().edges.length };
+
+		// An edge drawn from Flights to Pack without Alt stays a relation.
+		await clear();
+		await drag(await connectionPoint("Flights", "right"), pointOn("Pack"));
+		await settle();
+		const relationEdge = { outline: outline(), edge: state().edges.find((e) => e.from === boxes().Flights.id && e.to === boxes().Pack.id) };
+
+		await sleep(2500);
+		return JSON.stringify({ ok: true, file, built, reparented, undone, reordered, pack, packRelaid, altEdge, relationEdge });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		await mmE2E.end();
+	}
+})()`;
+const drg = JSON.parse(evalInApp(dragScenario, 120000));
+if (!drg.ok) {
+	console.error(drg.error);
+	cleanUp();
+	process.exit(1);
+}
+{
+	const built = ["Trip", "  Plan", "    Flights", "    Hotels", "  Pack <", "  Budget <"].join("\n");
+	checks.push(
+		["drag: the map to drag is built", drg.built === built, drg.built],
+		["drag: the drop target is highlighted while dragging, and cleared after", drg.reparented.mark === "child" && drg.reparented.markAfter === null, drg.reparented],
+		["drag: dropping onto a node makes it the node's last child, in one undo step", drg.reparented.outline.includes("  Plan\n    Flights\n    Hotels\n    Budget") && drg.reparented.steps === 1, drg.reparented],
+		["drag: one Cmd+Z undoes the drag and the reparent", drg.undone === built, drg.undone],
+		["drag: dropping onto a sibling's top edge reorders, in one undo step", drg.reordered.outline.includes("    Hotels\n    Flights") && drg.reordered.mark === "before" && drg.reordered.steps === 1, drg.reordered],
+		["drag: dropping clear of the tree pins the node there", drg.pack.mindmap?.pinned === true && drg.packRelaid.x === drg.pack.x && drg.packRelaid.y === drg.pack.y, { pack: drg.pack, relaid: drg.packRelaid }],
+		["drag: an edge drawn with Alt makes a tree edge, in one undo step", drg.altEdge.outline.includes("  Pack <\n    Budget") && drg.altEdge.steps === 1 && drg.altEdge.edges === 5, drg.altEdge],
+		["drag: an edge drawn without Alt stays a relation", drg.relationEdge.edge?.mindmap?.tree === false && drg.relationEdge.outline === drg.altEdge.outline, drg.relationEdge],
+	);
+}
+
 // Phase 4: styling. Level and branch rules, set through the style panel, show in Obsidian; colours
 // are baked into the file for a plain JSON Canvas viewer.
 const styleScenario = `(async () => {

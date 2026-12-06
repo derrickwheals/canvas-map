@@ -78,6 +78,8 @@ export interface InternalCanvas {
 	selectOnly(item: InternalNode): void;
 	deselectAll(): void;
 	panIntoView(bbox: BBox): void;
+	/** Canvas coordinates of a pointer event. */
+	posFromEvt(event: MouseEvent): Point2;
 }
 
 type CanvasView = View & { canvas?: InternalCanvas };
@@ -347,4 +349,64 @@ export function onEdgePath(sample: InternalEdge, after: (edge: InternalEdge) => 
 /** Call `after` whenever a canvas's selection changes (`updateSelection`, on the canvases' shared prototype). */
 export function onSelectionChange(sample: InternalCanvas, after: (canvas: InternalCanvas) => void): () => void {
 	return wrapPrototype(sample, "updateSelection", after);
+}
+
+/** Callbacks added to one drag. `end` runs after Obsidian's own, which has already saved the drop. */
+export interface DragHooks {
+	move?(event: PointerEvent): void;
+	end?(event: PointerEvent): void;
+	/** After the drag ends or is cancelled. */
+	cleanup?(): void;
+}
+
+interface DragCallbacks {
+	move?: (event: PointerEvent) => void;
+	end?: (event: PointerEvent) => void;
+	cleanup?: () => void;
+	[key: string]: unknown;
+}
+
+/**
+ * Follow every drag on a canvas: moving a selection, drawing an edge, resizing. Each goes through
+ * `handleDragWithPan(downEvent, callbacks)`, wrapped here on the canvases' shared prototype.
+ * `start` sees the pointerdown and may return hooks to run alongside the drag's own callbacks.
+ */
+export function onDrag(sample: InternalCanvas, start: (canvas: InternalCanvas, down: PointerEvent) => DragHooks | null): () => void {
+	let proto = Object.getPrototypeOf(sample) as object | null;
+	while (proto && !Object.prototype.hasOwnProperty.call(proto, "handleDragWithPan")) proto = Object.getPrototypeOf(proto) as object | null;
+	if (!proto) return () => undefined;
+	const owner = proto as { handleDragWithPan: (this: InternalCanvas, down: PointerEvent, callbacks: DragCallbacks) => unknown };
+	const original = owner.handleDragWithPan;
+	const guard = (label: string, fn: () => void) => {
+		try {
+			fn();
+		} catch (e) {
+			console.error(`canvas-mindmap: drag ${label}`, e);
+		}
+	};
+	const wrapped = function (this: InternalCanvas, down: PointerEvent, callbacks: DragCallbacks) {
+		let hooks: DragHooks | null = null;
+		guard("start", () => (hooks = start(this, down)));
+		const h = hooks as DragHooks | null;
+		if (!h) return original.call(this, down, callbacks);
+		return original.call(this, down, {
+			...callbacks,
+			move: (event: PointerEvent) => {
+				callbacks.move?.(event);
+				guard("move", () => h.move?.(event));
+			},
+			end: (event: PointerEvent) => {
+				callbacks.end?.(event);
+				guard("end", () => h.end?.(event));
+			},
+			cleanup: () => {
+				callbacks.cleanup?.();
+				guard("cleanup", () => h.cleanup?.());
+			},
+		});
+	};
+	owner.handleDragWithPan = wrapped;
+	return () => {
+		if (owner.handleDragWithPan === wrapped) owner.handleDragWithPan = original;
+	};
 }
