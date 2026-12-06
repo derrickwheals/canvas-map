@@ -55,6 +55,10 @@ The colours are also written into the file's standard `color` fields, so the map
 - **Copy selected subtree as Markdown outline** copies a branch as a list.
 - **Export mind map to a note** writes every tree to a new note next to the canvas.
 
+## Maps made outside Obsidian
+
+A map written by a script or an AI agent (see below) has guessed node sizes, because only Obsidian can measure text. When you open it, or when it changes while open, the plugin fits those nodes to their text and lays the map out again. That is an undo step of its own. It needs the setting that fits nodes to their text to be on.
+
 ## Phones and tablets
 
 A toolbar at the bottom of the canvas adds children and siblings, edits, moves up a level, folds and deletes, because there is no Tab key on a touch keyboard. Settings can show it always, only on phones and tablets (the default), or never. Dragging to reparent needs a mouse.

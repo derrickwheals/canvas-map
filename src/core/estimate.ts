@@ -43,6 +43,17 @@ const PILL_PADDING = 16;
 const SLACK = 1.03;
 const IMAGE_HEIGHT = 200;
 
+/**
+ * The height of a node holding `content` pixels of text inside `borders`. Obsidian pads the text by
+ * more the taller the node is (see `adapter/measure.ts`), so the padding is added until it settles.
+ */
+function nodeHeight(content: number, borders: number): number {
+	const needed = (height: number) => Math.ceil(content + Math.min(16, Math.max(0, height * 0.1 - 3))) + borders + 1;
+	let height = needed(0);
+	while (needed(height) > height) height = needed(height);
+	return height;
+}
+
 /** Character widths in hundredths of an em, as the macOS system font draws them at text sizes. */
 const WIDTHS: [number, string][] = [
 	[24, "ijl"],
@@ -312,8 +323,7 @@ function estimateText(text: string, style: ResolvedStyle, limits: { minWidth: nu
 	const border = style.borderWidth ?? 1;
 	const underline = style.shape === "underline";
 	const sideChrome = SIDE_CHROME + (underline ? 0 : 2 * border) + (style.shape === "pill" ? PILL_PADDING : 0);
-	const endChrome = (underline ? border : 2 * border) + 4;
-	const height = (content: number) => Math.ceil(content + endChrome);
+	const height = (content: number) => nodeHeight(content, underline ? border : 2 * border);
 
 	if (text.trim() === "") {
 		return { width: Math.min(limits.maxWidth, Math.max(limits.minWidth, EMPTY_WIDTH)), height: height(fontSize * LINE_HEIGHT) };
@@ -353,6 +363,11 @@ function estimateText(text: string, style: ResolvedStyle, limits: { minWidth: nu
 	// A single character can't wrap, so Obsidian lets it into the padding and shrinks the node.
 	const width = images > 0 ? limits.maxWidth : [...text.trim()].length === 1 ? limits.minWidth : Math.ceil(content * SLACK + sideChrome);
 	return { width: Math.min(limits.maxWidth, Math.max(limits.minWidth, width)), height: height(tall) };
+}
+
+/** The nodes whose size is still an estimate, waiting to be measured. */
+export function estimatedIds(data: CanvasData): string[] {
+	return data.nodes.filter((n) => n.type === "text" && n.mindmap?.estimated === true).map((n) => n.id);
 }
 
 /** Estimated sizes for the text nodes among `ids` that are in a tree. */

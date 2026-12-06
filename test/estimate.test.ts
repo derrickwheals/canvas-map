@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EMPTY_WIDTH, estimateSizes } from "../src/core/estimate";
+import { EMPTY_WIDTH, estimatedIds, estimateSizes } from "../src/core/estimate";
 import type { CanvasData } from "../src/core/types";
 import measured from "./fixtures/measured-sizes.json";
 import { mindmap, nodeById } from "./helpers";
@@ -87,5 +87,15 @@ describe("estimateSizes", () => {
 		data.nodes.push({ id: "g", type: "group", x: 0, y: 0, width: 100, height: 100 });
 		nodeById(data, "Child").type = "file";
 		expect([...estimateSizes(data, ["Root", "Child", "g", "missing"]).keys()]).toEqual(["Root"]);
+	});
+});
+
+describe("estimatedIds", () => {
+	it("lists the text nodes still marked as estimates", () => {
+		const data = mindmap("Root\n  A\n  B");
+		nodeById(data, "A").mindmap!.estimated = true;
+		nodeById(data, "B").mindmap!.estimated = true;
+		nodeById(data, "B").type = "file";
+		expect(estimatedIds(data)).toEqual(["A"]);
 	});
 });

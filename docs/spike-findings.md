@@ -120,6 +120,33 @@ Observed while building styling, in the running app.
 
 - After a step is recorded, and after an undo, `canvas.data` is the very object stored in `history.data`. Changing `canvas.data.mindmap` in place therefore rewrote the step that undo goes back to: style rules survived their own undo while the node colours reverted. Phases 2 and 3 had the same latent bug, unseen because the layout picker was the only top-level change and it was never followed by a second one before an undo. The bridge now replaces `canvas.data` with a new object.
 
+## Found while adding agent tooling (Obsidian 1.16.0)
+
+Observed in the running app while building the re-fit of maps written by the command-line tool.
+
+### A canvas file changed outside Obsidian
+
+- Replacing an open canvas's file with a write and a rename (as the tool does) fires one vault `modify` event, not a delete and a create. The leaf stays open and the view reloads.
+- The reload, like opening a file, goes through `canvas.setData(parsed)`, and adds one undo step. Undo and redo don't call `setData`, so wrapping it on the canvas prototype tells a load from an undo.
+- The file wins. A change made in Obsidian but not yet saved (the view saves about 2 s after a change), including text still being typed in a node, is replaced by what is on disk. Obsidian's pending save doesn't overwrite the outside write.
+- So a tool that reads a map within about 2 s of an edit in Obsidian reads, and then writes back, the map without that edit.
+
+### Rendering nodes that aren't on screen
+
+- Only nodes in the viewport are attached to the page (`canvas.virtualize`, at most 10 new ones a frame), and below `canvas.zoomBreakpoint` (-1.7) their content is replaced by a placeholder. A large map opened zoomed to fit has no text to measure at all.
+- `node.attach()`, `node.render()` and `node.mountContent()` render one anyway. `detach()` and `unmountContent()` put it back.
+- The text renderer draws nothing while its element isn't showing, and doesn't try again by itself: call `renderer.queueRender()` once the content is mounted. It has drawn when `renderer.lastText === renderer.text` and `renderer.rendered` is empty.
+- Measuring a node before its text is drawn gives a plausible-looking but wrong size (40 × 9), which would be cached. Check first.
+- Sizes measured this way are the same as those measured on screen.
+- A canvas in a background tab can't be measured: `canvas.wrapperEl.isShown()` is false.
+
+### The padding around a node's text depends on the node's height
+
+- `.markdown-preview-view` in a canvas node has `::before` and `::after` spacers with `min-height: min(calc(var(--canvas-node-height) * .1 - 3px), var(--size-4-4))`.
+- Measuring with the variable left at the node's current height therefore gave different heights for the same text (a leaf 24 or 27 high), and cut the last lines off a tall node fitted from the default height (13 px of a 9-line node). `measureTextNode` now sets the variable to the height it is trying, from 0 upwards, until it settles.
+- Horizontally, the text has 16 px of padding on each side and a 15 px gutter kept for a scrollbar.
+- A long word breaks only after `-` and `?`, and otherwise wherever the line ends (`overflow-wrap: break-word`), not after `/`.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.

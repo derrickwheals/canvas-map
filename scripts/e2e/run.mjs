@@ -10,7 +10,7 @@
 // off (so the canvas keeps rendering while covered) and focus is emulated; both are restored after.
 // Files the run creates are deleted at the end, pass or fail. Pass --keep to keep the mind map.
 
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -639,6 +639,163 @@ if (!sty.ok) {
 		["baked: first-level colours are presets in the file", ["Food", "Places", "Budget"].every((t) => /^[1-6]$/.test(color(onDisk, t) ?? "")) && new Set(["Food", "Places", "Budget"].map((t) => color(onDisk, t))).size === 3, onDisk.nodes],
 		["baked: deeper nodes and tree edges carry their branch colour", !!color(onDisk, "Ramen") && color(onDisk, "Ramen") === color(onDisk, "Sushi") && edgeColor(onDisk, "Food") === color(onDisk, "Food") && onDisk.mindmap?.theme === "classic", onDisk],
 	);
+}
+
+// Maps written by the command-line tool: their sizes are estimates, which the plugin replaces with
+// measurements when it loads the canvas, whether on opening it or because the tool changed it.
+execFileSync(process.execPath, ["esbuild.config.mjs", "--cli"], { cwd: join(here, "../.."), timeout: 60000 });
+const mindmapTool = (args, input = "") => {
+	const run = spawnSync(process.execPath, [join(here, "../../dist/cli/mindmap.mjs"), ...args], { cwd: vaultDir, input, encoding: "utf8" });
+	return { status: run.status, output: `${run.stdout}${run.stderr}`.trim() };
+};
+const readCanvas = (path) => JSON.parse(readFileSync(join(vaultDir, path), "utf8"));
+const TOOL_OUTLINE = [
+	"- Trip",
+	"\t- Food",
+	"\t\t- Ramen",
+	"\t\t- Sushi with a much longer name that has to wrap onto a second line in its node",
+	"\t- Places",
+	"\t\t- Kyoto",
+	"\t\t- Compare the three ways of getting there against what we can spend, then book the one that leaves the most time on the ground and write down what would change our minds, so that nobody argues about it on the day we have to pay",
+	"\t- Budget",
+	"\t  in yen",
+	"\t\t- **Flights**",
+].join("\n");
+const BIG_OUTLINE = [
+	"- Big map",
+	...Array.from({ length: 8 }, (_, i) => [
+		`\t- Branch number ${i + 1}`,
+		...Array.from({ length: 7 }, (_, j) => `\t\t- Item ${i + 1}.${j + 1} with some words`),
+	]).flat(),
+].join("\n");
+
+/** Wait, in the app, for the canvas at `path` to have no estimated nodes left, then describe it. */
+const fitted = (path, open) => `(async () => {
+	const { sleep, canvas, boxes, overlaps, state } = mmE2E;
+	await mmE2E.begin();
+	try {
+		for (let i = 0; i < 100 && !app.vault.getAbstractFileByPath(${JSON.stringify(path)}); i++) await sleep(50);
+		if (${open}) await app.workspace.getLeaf(false).openFile(app.vault.getAbstractFileByPath(${JSON.stringify(path)}), { active: true });
+		const waiting = () => !canvas()?.nodes.size || canvas().getData().nodes.some((n) => n.mindmap?.estimated);
+		// A reload takes a moment to arrive, so give it one before looking.
+		await sleep(700);
+		for (let i = 0; i < 150 && waiting(); i++) await sleep(40);
+		await sleep(500);
+		return JSON.stringify({ ok: true, estimated: canvas().getData().nodes.filter((n) => n.mindmap?.estimated).length, boxes: boxes(), overlaps: overlaps(), history: state().history, zoom: canvas().zoom });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		await mmE2E.end();
+	}
+})()`;
+const inApp = (code, timeout) => {
+	const value = JSON.parse(evalInApp(code, timeout));
+	if (value.ok === false) {
+		console.error(value.error);
+		cleanUp();
+		process.exit(1);
+	}
+	return value;
+};
+const geometry = (box) => ({ x: box.x, y: box.y, width: box.width, height: box.height });
+const sameGeometry = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => b[k] && JSON.stringify(geometry(a[k])) === JSON.stringify(geometry(b[k])));
+const byText = (data) => Object.fromEntries(data.nodes.map((n) => [n.text, n]));
+
+{
+	const saved = JSON.parse(evalInApp(`JSON.stringify((({ defaultTheme, defaultLayout, autoFit, maxNodeWidth }) => ({ defaultTheme, defaultLayout, autoFit, maxNodeWidth }))(app.plugins.plugins["canvas-map"].settings))`));
+	const settings = (values) => evalInApp(`Object.assign(app.plugins.plugins["canvas-map"].settings, ${JSON.stringify(values)}); "set"`);
+	settings({ defaultTheme: "classic", defaultLayout: "balanced", autoFit: true, maxNodeWidth: 360 });
+	try {
+		const created = mindmapTool(["create", "--outline", "-", "-o", "E2E tool.canvas"], TOOL_OUTLINE);
+		const asWritten = byText(readCanvas("E2E tool.canvas"));
+		const opened = inApp(fitted("E2E tool.canvas", true), 60000);
+		const undo = inApp(`(async () => {
+			const { key, sleep, canvas, boxes, editorReady, state } = mmE2E;
+			await mmE2E.begin();
+			try {
+				canvas().deselectAll(); canvas().wrapperEl.focus();
+				await key("z", ["meta"]);
+				await sleep(1500);
+				const undone = boxes();
+				const stillEstimated = canvas().getData().nodes.filter((n) => n.mindmap?.estimated).length;
+				// Editing a node that is still an estimate measures it.
+				const id = boxes()["Kyoto"].id;
+				canvas().selectOnly(canvas().nodes.get(id));
+				canvas().wrapperEl.focus();
+				await key("F2"); await editorReady(); await mmE2E.type("Old "); await key("Escape"); await sleep(600);
+				const edited = canvas().getData().nodes.find((n) => n.id === id);
+				// The view saves a couple of seconds after a change; the tool reads the file.
+				await sleep(2500);
+				return JSON.stringify({ ok: true, undone, stillEstimated, edited });
+			} catch (e) {
+				return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+			} finally {
+				await mmE2E.end();
+			}
+		})()`, 60000);
+
+		// The common case for an agent: the tool changes a map that is open.
+		const added = mindmapTool(["add", "E2E tool.canvas", "--under", "Places", "--outline", "-"], "- Osaka and its food streets\n\t- Dotonbori");
+		const reloaded = inApp(fitted("E2E tool.canvas", false), 60000);
+		const validated = mindmapTool(["validate", "E2E tool.canvas"]);
+
+		// The same outline, pasted into a new map in Obsidian.
+		const pasted = inApp(`(async () => {
+			const { key, type, sleep, editorReady, boxes, canvas, state } = mmE2E;
+			await mmE2E.begin();
+			try {
+				// Measure afresh, so that nothing is carried over from fitting the tool's map.
+				app.plugins.plugins["canvas-map"].sizer.clear();
+				app.commands.executeCommandById("canvas-map:new-mindmap");
+				if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+				const file = state().file;
+				await type("Trip"); await key("Escape"); await sleep(500);
+				const clip = new DataTransfer();
+				clip.setData("text/plain", ${JSON.stringify(TOOL_OUTLINE.split("\n").slice(1).join("\n"))});
+				canvas().wrapperEl.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clip, bubbles: true, cancelable: true }));
+				await sleep(600);
+				canvas().zoomToFit(); await sleep(800);
+				app.commands.executeCommandById("canvas-map:layout-canvas");
+				await sleep(2500);
+				// Text cut off: it reaches below the part of the node that shows it.
+				const clipped = [...canvas().nodes.values()].filter((n) => {
+					const preview = n.child?.previewMode?.renderer?.previewEl;
+					const last = preview?.querySelector(".markdown-preview-sizer")?.lastElementChild;
+					return last && last.getBoundingClientRect().bottom > preview.getBoundingClientRect().bottom + 0.5;
+				}).map((n) => n.text);
+				return JSON.stringify({ ok: true, file, boxes: boxes(), clipped });
+			} catch (e) {
+				return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+			} finally {
+				await mmE2E.end();
+			}
+		})()`, 60000);
+		const pastedValidated = mindmapTool(["validate", pasted.file]);
+
+		// Most of a big map is off screen, or too small to show its text, when it is opened.
+		mindmapTool(["create", "--outline", "-", "-o", "E2E big.canvas"], BIG_OUTLINE);
+		const bigWritten = byText(readCanvas("E2E big.canvas"));
+		const big = inApp(fitted("E2E big.canvas", true), 90000);
+		const bigSaved = (evalInApp("mmE2E.sleep(2500).then(() => 'saved')"), readCanvas("E2E big.canvas"));
+
+		const fittedBoxes = Object.values(opened.boxes);
+		checks.push(
+			["tool: create writes a map into the vault", created.status === 0 && Object.values(asWritten).every((n) => n.mindmap.estimated), created],
+			["re-fit: opening the map measures every estimated node", opened.estimated === 0 && fittedBoxes.some((b) => b.width !== asWritten.Trip.width) , opened],
+			["re-fit: nothing overlaps", opened.overlaps.length === 0, opened.overlaps],
+			["re-fit: measured sizes are no bigger than the estimates", Object.entries(opened.boxes).every(([text, b]) => b.width <= asWritten[text].width && b.height <= asWritten[text].height), { opened: opened.boxes, asWritten }],
+			["re-fit: the map matches the same outline pasted in Obsidian", sameGeometry(opened.boxes, pasted.boxes), { tool: opened.boxes, pasted: pasted.boxes }],
+			["re-fit: one Cmd+Z restores the estimated layout, and it stays", undo.stillEstimated === Object.keys(asWritten).length && sameGeometry(undo.undone, asWritten), { undone: undo.undone, asWritten }],
+			["re-fit: editing an estimated node measures it", undo.edited?.text === "Old Kyoto" && !undo.edited.mindmap?.estimated, undo.edited],
+			["tool: add to the open map reloads it, and the new nodes are measured", added.status === 0 && reloaded.estimated === 0 && !!reloaded.boxes["Dotonbori"] && !!reloaded.boxes["Old Kyoto"] && reloaded.overlaps.length === 0, { added, reloaded }],
+			["auto-fit: no fitted node cuts off its text", pasted.clipped.length === 0, pasted.clipped],
+			["tool: the plugin's saved maps pass validate", validated.status === 0 && pastedValidated.status === 0, { validated, pastedValidated }],
+			["re-fit: off-screen nodes of a big map are measured too", big.estimated === 0 && big.overlaps.length === 0 && Object.entries(big.boxes).every(([text, b]) => b.height >= 24 && b.width <= bigWritten[text].width && b.width > 60), { estimated: big.estimated, zoom: big.zoom, overlaps: big.overlaps }],
+			["re-fit: the fitted sizes are saved to the file", bigSaved.nodes.every((n) => !n.mindmap?.estimated), bigSaved.nodes.slice(0, 3)],
+		);
+	} finally {
+		settings(saved);
+	}
 }
 
 // An ordinary canvas is left alone until it is converted.

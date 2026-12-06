@@ -30,11 +30,32 @@ export interface InternalNode {
 	nodeEl?: HTMLElement;
 	canvas?: InternalCanvas;
 	/** The rendered content. For a text node, `previewMode.renderer.previewEl` is its rendered Markdown. */
-	child?: { previewMode?: { renderer?: { previewEl?: HTMLElement; onResize?: () => void } } };
+	child?: { previewMode?: { renderer?: InternalRenderer } };
+	/** In the page: the canvas takes nodes out of it when they are off screen. */
+	isAttached?: boolean;
+	/** Showing its content rather than a placeholder: not so when zoomed far out. */
+	isContentMounted?: boolean;
+	attach?(): void;
+	detach?(): void;
+	render?(): void;
+	mountContent?(): void;
+	unmountContent?(): void;
 	getBBox(): BBox;
 	startEditing(): void;
 	blur(): void;
 	setIsEditing(editing: boolean): void;
+}
+
+export interface InternalRenderer {
+	previewEl?: HTMLElement;
+	onResize?: () => void;
+	/** Draw on a later frame. It draws nothing while the element isn't showing, and doesn't retry. */
+	queueRender?: () => void;
+	/** The text it is to show, and the text it last drew. */
+	text?: string;
+	lastText?: string;
+	/** Set while a draw is queued or under way. */
+	rendered?: unknown;
 }
 
 export interface Point2 {
@@ -78,6 +99,10 @@ export interface InternalCanvas {
 	selectOnly(item: InternalNode): void;
 	deselectAll(): void;
 	panIntoView(bbox: BBox): void;
+	/** Zoom as a power of two. Below `zoomBreakpoint`, nodes show placeholders instead of content. */
+	zoom?: number;
+	zoomBreakpoint?: number;
+	lastNodesInViewport?: Set<unknown>;
 	/** Canvas coordinates of a pointer event. */
 	posFromEvt(event: MouseEvent): Point2;
 }
@@ -248,6 +273,61 @@ export function renderedText(node: InternalNode): HTMLElement | null {
 	return el.isShown() ? el : null;
 }
 
+/** Is the canvas on screen (not in a background tab)? Only then can its text be measured. */
+export function isCanvasShown(canvas: InternalCanvas): boolean {
+	return canvas.wrapperEl.isConnected && canvas.wrapperEl.isShown();
+}
+
+/**
+ * Render the text of nodes the canvas isn't drawing (off screen, folded away, or zoomed out too
+ * far to show text), run `measure` on the ids of those that rendered, then put the canvas back as
+ * it was. `measure` runs synchronously, so the canvas can't take the nodes away from under it.
+ */
+export async function withRendered<T>(canvas: InternalCanvas, ids: Iterable<string>, measure: (rendered: string[]) => T): Promise<T> {
+	const nodes = [...ids]
+		.map((id) => canvas.nodes.get(id))
+		.filter((n): n is InternalNode => !!n && !n.isEditing && !!n.nodeEl && !!n.attach && !!n.render && !!n.mountContent);
+	const saved = nodes.map((node) => ({
+		node,
+		attached: node.isAttached,
+		mounted: node.isContentMounted,
+		hidden: node.nodeEl?.dataset.mmHidden,
+	}));
+	const show = (node: InternalNode) => {
+		if (node.nodeEl) delete node.nodeEl.dataset.mmHidden;
+		node.attach?.();
+		node.render?.();
+		node.mountContent?.();
+	};
+	const drawn = (node: InternalNode) => {
+		const renderer = node.child?.previewMode?.renderer;
+		return !!renderer && renderer.lastText === renderer.text && !renderer.rendered;
+	};
+	const win = canvas.wrapperEl.ownerDocument.defaultView ?? window;
+	const frame = () => new Promise<void>((resolve) => win.requestAnimationFrame(() => resolve()));
+	try {
+		// Usually done within a few frames. Give up on any node that hasn't drawn after a second or so.
+		for (let attempt = 0; attempt < 60; attempt++) {
+			for (const node of nodes) {
+				show(node);
+				if (!drawn(node)) node.child?.previewMode?.renderer?.queueRender?.();
+			}
+			await frame();
+			if (nodes.every(drawn)) break;
+		}
+		await frame();
+		nodes.forEach(show);
+		return measure(nodes.filter(drawn).map((n) => n.id));
+	} finally {
+		for (const { node, attached, mounted, hidden } of saved) {
+			if (hidden !== undefined && node.nodeEl) node.nodeEl.dataset.mmHidden = hidden;
+			if (node.isEditing) continue;
+			if (!attached && !canvas.lastNodesInViewport?.has(node)) node.detach?.();
+			else if (!mounted && (canvas.zoom ?? 0) <= (canvas.zoomBreakpoint ?? -Infinity)) node.unmountContent?.();
+		}
+	}
+}
+
 /**
  * Call `onEnd(node)` whenever a canvas node stops being edited, however that happens (a key, a
  * click elsewhere). Wraps `setIsEditing` on the nodes' shared prototype, found from a live node.
@@ -339,6 +419,14 @@ export function onCanvasChange(sample: InternalCanvas, onChange: (canvas: Intern
 		unwrapHistory();
 		unwrapSave();
 	};
+}
+
+/**
+ * Call `onLoad` whenever a canvas takes in a whole file (`setData`): when it is opened, and when
+ * it is reloaded because the file changed outside Obsidian. Undo and redo don't go through it.
+ */
+export function onCanvasLoad(sample: InternalCanvas, onLoad: (canvas: InternalCanvas) => void): () => void {
+	return wrapPrototype(sample, "setData", onLoad);
 }
 
 /** Call `after` each time any edge redraws its path (`updatePath`, on the edges' shared prototype). */

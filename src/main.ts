@@ -8,6 +8,7 @@ import {
 	interceptScope,
 	isMindmapCanvas,
 	onCanvasChange,
+	onCanvasLoad,
 	onDrag,
 	onEdgePath,
 	onEditingEnd,
@@ -52,7 +53,12 @@ export default class CanvasMindmapPlugin extends Plugin {
 	private readonly spacing = (): Partial<Spacing> => ({ levelGap: this.settings.levelGap, siblingGap: this.settings.siblingGap });
 	private readonly styleOptions = (): StyleOptions => ({ defaultTheme: this.settings.defaultTheme });
 	private readonly controller = new Controller({ sizer: this.sizer, spacing: this.spacing, style: this.styleOptions });
-	private readonly autoLayout = new AutoLayout({ sizer: this.sizer, spacing: this.spacing });
+	private readonly autoLayout: AutoLayout = new AutoLayout({
+		sizer: this.sizer,
+		spacing: this.spacing,
+		decorate: (canvas) => this.decorator.decorate(canvas),
+		canvases: () => openCanvases(this.app),
+	});
 	private readonly toolbars = new MobileToolbars({
 		enabled: () => this.settings.toolbar === "always" || (this.settings.toolbar === "mobile" && Platform.isMobile),
 		target: (canvas) => (canvas.readonly || !isMindmapCanvas(canvas) ? null : this.controller.target(canvas)),
@@ -114,6 +120,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 			const active = this.app.workspace.getMostRecentLeaf();
 			if (active?.view.getViewType() === "canvas") this.lastCanvasLeaf = active;
 			for (const canvas of openCanvases(this.app)) this.decorator.schedule(canvas);
+			this.autoLayout.retry();
 			this.refreshPanelSoon();
 		};
 		this.app.workspace.onLayoutReady(interceptCanvasViews);
@@ -172,8 +179,9 @@ export default class CanvasMindmapPlugin extends Plugin {
 
 	/**
 	 * The canvas, node and edge prototypes are only reachable from live objects, so each is hooked
-	 * once a canvas has one: editing ending (auto-fit), any change (decorate), selection (style
-	 * panel) and edge paths (straight and elbow branch lines).
+	 * once a canvas has one: editing ending (auto-fit), any change (decorate), loading a file (fit
+	 * nodes sized without Obsidian), selection (style panel) and edge paths (straight and elbow
+	 * branch lines).
 	 */
 	private hookPrototypes(): void {
 		for (const canvas of openCanvases(this.app)) {
@@ -189,6 +197,14 @@ export default class CanvasMindmapPlugin extends Plugin {
 				);
 				this.register(onSelectionChange(canvas, () => this.refreshPanelSoon()));
 				this.register(onDrag(canvas, this.drag.start));
+				this.register(
+					onCanvasLoad(canvas, (c) => {
+						this.decorator.schedule(c);
+						this.autoLayout.loaded(c);
+					}),
+				);
+				// Canvases that loaded before the hook was in place.
+				for (const open of openCanvases(this.app)) this.autoLayout.loaded(open);
 			}
 			if (!this.editingHooked) {
 				const sample = canvas.nodes.values().next().value;

@@ -7,6 +7,11 @@
  * Widths are tried by setting the node element's inline size directly and restoring it straight
  * after, all within one task, so nothing is painted in between and the node itself isn't changed.
  * Layout reads use offset and scroll sizes, which ignore the canvas zoom.
+ *
+ * Obsidian pads the text above and below by an amount that grows with the node's height (observed
+ * in 1.16: `min(--canvas-node-height * 0.1 - 3px, 16px)`). So the variable is set to the height
+ * being tried, not left at the node's current one: the result then depends only on the text and its
+ * style, and a tall node has room for its padding as well as its text.
  */
 
 import { EMPTY_WIDTH } from "../core/estimate";
@@ -38,17 +43,20 @@ export function measureTextNode(node: InternalNode, limits: FitLimits): Size | n
 		width: style.width,
 		height: style.height,
 		varWidth: style.getPropertyValue("--canvas-node-width"),
+		varHeight: style.getPropertyValue("--canvas-node-height"),
 		previewHeight: preview.style.height,
 	};
 	const setWidth = (w: number) => {
 		style.width = `${w}px`;
 		style.setProperty("--canvas-node-width", `${w}px`);
 	};
+	const setHeightVar = (h: number) => style.setProperty("--canvas-node-height", `${h}px`);
 	try {
 		// Border and padding around the text, top and bottom.
 		const chrome = el.offsetHeight - preview.clientHeight;
 		preview.style.height = "1px";
 		for (const s of sizers) s.style.minHeight = "0px";
+		setHeightVar(0);
 		const fits = (target: number) => preview.scrollHeight <= target && preview.scrollWidth <= preview.clientWidth + 0.5;
 
 		setWidth(limits.maxWidth);
@@ -68,7 +76,14 @@ export function measureTextNode(node: InternalNode, limits: FitLimits): Size | n
 		}
 		setWidth(hi);
 		// +1, as Obsidian does, so rounding never leaves a scrollbar.
-		const height = preview.scrollHeight + chrome + 1;
+		let height = preview.scrollHeight + chrome + 1;
+		// More height means more padding, which needs more height: it settles within a few rounds.
+		for (let round = 0; round < 8; round++) {
+			setHeightVar(height);
+			const needed = preview.scrollHeight + chrome + 1;
+			if (needed <= height) break;
+			height = needed;
+		}
 		const width = empty ? Math.min(limits.maxWidth, Math.max(hi, EMPTY_WIDTH)) : hi;
 		return { width, height: Math.ceil(height) };
 	} finally {
@@ -77,6 +92,8 @@ export function measureTextNode(node: InternalNode, limits: FitLimits): Size | n
 		style.height = saved.height;
 		if (saved.varWidth) style.setProperty("--canvas-node-width", saved.varWidth);
 		else style.removeProperty("--canvas-node-width");
+		if (saved.varHeight) style.setProperty("--canvas-node-height", saved.varHeight);
+		else style.removeProperty("--canvas-node-height");
 		preview.style.height = saved.previewHeight;
 		sizers.forEach((s, i) => {
 			s.style.minHeight = sizerMinHeights[i] ?? "";
