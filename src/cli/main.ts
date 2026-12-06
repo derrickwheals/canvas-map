@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { dirname, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { CanvasData } from "../core/types";
-import { create, outline, validate, type Result } from "./commands";
+import { add, convert, create, outline, relayout, validate, type Result } from "./commands";
 
 /** Replaced with the plugin's version when the tool is bundled. */
 declare const __VERSION__: string;
@@ -16,6 +16,9 @@ const USAGE = `Create, read and extend Canvas Map mind maps (.canvas files).
 
   mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--force]
   mindmap outline  <map.canvas> [--node <id|text>] [--ids] [--json]
+  mindmap add      <map.canvas> --under <id|text> --outline <file|->
+  mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
+  mindmap relayout <map.canvas> [--layout <name>] [--theme <id>]
   mindmap validate <map.canvas>
 
 An outline is a Markdown bulleted list. "-" reads it from standard input.
@@ -35,6 +38,9 @@ const OPTIONS: Record<string, Options> = {
 		force: { type: "boolean" },
 	},
 	outline: { node: { type: "string" }, ids: { type: "boolean" }, json: { type: "boolean" } },
+	add: { under: { type: "string" }, outline: { type: "string" } },
+	convert: { layout: { type: "string" }, theme: { type: "string" }, output: { type: "string", short: "o" }, force: { type: "boolean" } },
+	relayout: { layout: { type: "string" }, theme: { type: "string" } },
 	validate: {},
 };
 
@@ -127,6 +133,23 @@ async function run(argv: string[]): Promise<number> {
 		}
 		case "outline":
 			return finish(outline(readCanvas(file()), { node: text("node"), ids: values.ids === true, json: values.json === true }));
+		case "add": {
+			const path = file();
+			const under = required(values, "under", command);
+			const list = await readText(required(values, "outline", command));
+			// Read after the outline, which may take a while to arrive.
+			return finish(add(readCanvas(path), under, list), path);
+		}
+		case "convert": {
+			const path = file();
+			const output = text("output") ?? path;
+			if (resolve(output) !== resolve(path)) refuseOverwrite(output, values.force === true);
+			return finish(convert(readCanvas(path), { layout: text("layout"), theme: text("theme") }), output);
+		}
+		case "relayout": {
+			const path = file();
+			return finish(relayout(readCanvas(path), { layout: text("layout"), theme: text("theme") }), path);
+		}
 		default:
 			return finish(validate(readCanvas(file())));
 	}

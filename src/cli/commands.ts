@@ -8,11 +8,11 @@
 
 import { estimateSizes } from "../core/estimate";
 import { layoutCanvas, layoutNames } from "../core/layout";
-import { buildForest, isMindmap, type Forest } from "../core/model";
-import { newMindmap, normalize, pasteOutline, type OpOptions } from "../core/ops";
+import { buildForest, isMindmap, subtreeIds, type Forest } from "../core/model";
+import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, type OpOptions } from "../core/ops";
 import { nodeOutlineText, parseOutline, type OutlineItem } from "../core/outline";
 import { commit, type Edit } from "../core/pipeline";
-import { adoptColors, bakeColors, BUILTIN_THEMES, DEFAULT_THEME, resolveStyles, setTheme, textMetrics } from "../core/style";
+import { adoptColors, bakeColors, BUILTIN_THEMES, DEFAULT_THEME, resolveStyles, setTheme, textMetrics, themeOf } from "../core/style";
 import { DEFAULT_LAYOUT, type CanvasData, type CanvasNode } from "../core/types";
 
 export interface Result {
@@ -24,6 +24,7 @@ export interface Result {
 	exitCode: number;
 }
 
+const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 const done = (parts: Partial<Result> = {}): Result => ({ stdout: "", stderr: "", exitCode: 0, ...parts });
 const failed = (stderr: string, exitCode = 1): Result => ({ stdout: "", stderr, exitCode });
 
@@ -162,6 +163,59 @@ export function findNode(data: CanvasData, wanted: string, forest: Forest = buil
 }
 
 // ---------------------------------------------------------------------------
+// Editing
+
+const NOT_A_MINDMAP = "Not a mind map: the canvas has no top-level `mindmap` key. `mindmap convert` makes it one.";
+
+/** Add an outline under a node, as pasting it onto the node does in Obsidian. */
+export function add(data: CanvasData, under: string, outlineText: string, options: OpOptions = {}): Result {
+	if (!isMindmap(data)) return failed(NOT_A_MINDMAP);
+	const items = readItems(outlineText);
+	if (!Array.isArray(items)) return items;
+	const forest = buildForest(data);
+	const found = findNode(data, under, forest);
+	if ("error" in found) return failed(found.error);
+	const root = forest.nodes.get(found.id)?.root as string;
+	const out = write(data, (d) => pasteOutline(normalize(d).data, found.id, items, options).data, { roots: [root] });
+	const added = subtreeIds(buildForest(out), found.id).length - subtreeIds(forest, found.id).length;
+	return done({ data: out, stdout: `Added ${count(added, "node")} under ${pathOf(forest, nodeMap(data), found.id)}.` });
+}
+
+/** Make an ordinary canvas that is already one or more trees into a mind map. */
+export function convert(data: CanvasData, options: StyleChoice & OpOptions = {}): Result {
+	const bad = badChoice(options);
+	if (bad) return bad;
+	if (isMindmap(data)) return failed("The canvas is already a mind map. `mindmap relayout` changes its layout or theme.");
+	const result = convertToMindmap(data, { layout: options.layout ?? DEFAULT_LAYOUT, newId: options.newId });
+	if (!result.ok) {
+		return failed(["This canvas isn't a clean set of trees, so it can't be converted:", ...result.issues.map((i) => `  ${i.message}`)].join("\n"));
+	}
+	const themed = setTheme(result.data, options.theme ?? themeOf(result.data).id);
+	// The canvas's own colours are kept as overrides: adopt them against the converted tree.
+	const out = write(data, () => adoptColors(themed), { all: true });
+	const forest = buildForest(out);
+	return done({
+		data: out,
+		stdout: [`${count(forest.nodes.size, "node")} in ${count(forest.roots.length, "tree")}.`, ...result.issues.map((i) => i.message)].join("\n"),
+	});
+}
+
+/** Lay out every tree again, repairing the tree data, and optionally change the layout or theme. */
+export function relayout(data: CanvasData, options: StyleChoice = {}): Result {
+	const bad = badChoice(options);
+	if (bad) return bad;
+	if (!isMindmap(data)) return failed(NOT_A_MINDMAP);
+	const { layout, theme } = options;
+	const out = write(data, (d) => {
+		let next = normalize(d).data;
+		if (layout !== undefined) next = setLayout(next, layout).data;
+		if (theme !== undefined) next = setTheme(next, theme);
+		return next;
+	});
+	return done({ data: out, stdout: `Laid out ${count(buildForest(out).nodes.size, "node")}.` });
+}
+
+// ---------------------------------------------------------------------------
 // Reading
 
 export interface OutlineOptions {
@@ -213,11 +267,9 @@ export function outline(data: CanvasData, options: OutlineOptions = {}): Result 
 // ---------------------------------------------------------------------------
 // Checking
 
-const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
-
 /** Report anything the plugin would have to repair. */
 export function validate(data: CanvasData): Result {
-	if (!isMindmap(data)) return failed("Not a mind map: the canvas has no top-level `mindmap` key. `mindmap convert` makes it one.", 2);
+	if (!isMindmap(data)) return failed(NOT_A_MINDMAP, 2);
 	const forest = buildForest(data);
 	const problems = forest.issues.map((issue) => issue.message);
 

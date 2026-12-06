@@ -4,16 +4,16 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { create, outline, validate } from "../src/cli/commands";
+import { add, convert, create, outline, relayout, validate } from "../src/cli/commands";
 import { estimateSizes } from "../src/core/estimate";
 import { sequentialIds } from "../src/core/ids";
 import { layoutNames } from "../src/core/layout";
-import { newMindmap, normalize, pasteOutline } from "../src/core/ops";
+import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout } from "../src/core/ops";
 import { parseOutline } from "../src/core/outline";
 import { commit } from "../src/core/pipeline";
-import { BUILTIN_THEMES, restyle, setTheme } from "../src/core/style";
+import { adoptColors, BUILTIN_THEMES, restyle, setTheme } from "../src/core/style";
 import type { CanvasData } from "../src/core/types";
-import { invariantViolations, loadFixture, mindmap } from "./helpers";
+import { deepFreeze, invariantViolations, loadFixture, mindmap } from "./helpers";
 
 const TRIP = [
 	"- Trip",
@@ -164,6 +164,148 @@ describe("validate", () => {
 	});
 });
 
+const byText = (data: CanvasData, text: string) => data.nodes.find((n) => n.text === text)!;
+/** As a map looks after Obsidian has measured it: no estimates, and sizes of its own. */
+const measured = (data: CanvasData): CanvasData =>
+	commit(data, (d) => d, {
+		sizes: new Map(data.nodes.map((n) => [n.id, { width: n.width + 7, height: n.height + 3 }])),
+	});
+
+describe("add", () => {
+	const base = () => deepFreeze(measured(made("- Trip\n\t- Food\n\t\t- Ramen\n\t- Places\n\t\t- Food", { newId: sequentialIds() })));
+
+	it("adds an outline under a node named by text, keeping measured sizes", () => {
+		const data = base();
+		const result = add(data, "ramen", "- Tonkotsu\n\t- Broth\n- Miso");
+		expect(result).toMatchObject({ exitCode: 0, stdout: "Added 3 nodes under Trip > Food > Ramen." });
+		const out = result.data!;
+		expect(outline(out, { node: "Ramen" }).stdout).toBe("- Ramen\n\t- Tonkotsu\n\t\t- Broth\n\t- Miso");
+		expect(validate(out).exitCode).toBe(0);
+		expect(byText(out, "Broth").mindmap?.estimated).toBe(true);
+		// Nodes that draw as before keep their sizes. Ramen was a leaf and now isn't, so it is guessed again.
+		expect(byText(out, "Places")).toMatchObject({ width: byText(data, "Places").width, mindmap: { order: 1 } });
+		expect(byText(out, "Places").mindmap?.estimated).toBeUndefined();
+		expect(byText(out, "Ramen").mindmap?.estimated).toBe(true);
+	});
+
+	it("takes an id, even where the text is shared", () => {
+		const data = base();
+		const id = data.nodes.filter((n) => n.text === "Food")[1]!.id;
+		expect(add(data, id, "- Here").stdout).toBe("Added 1 node under Trip > Places > Food.");
+	});
+
+	it("lists the candidates, with ids and paths, when the text is shared", () => {
+		const data = base();
+		const result = add(data, "Food", "- x");
+		expect(result.exitCode).toBe(1);
+		expect(result.data).toBeUndefined();
+		for (const node of data.nodes.filter((n) => n.text === "Food")) expect(result.stderr).toContain(node.id);
+		expect(result.stderr).toContain("Trip > Food");
+		expect(result.stderr).toContain("Trip > Places > Food");
+	});
+
+	it("lists the nearest texts when nothing matches", () => {
+		const result = add(base(), "Plases", "- x");
+		expect(result.exitCode).toBe(1);
+		expect(result.data).toBeUndefined();
+		expect(result.stderr.split("\n")[1]).toContain("Trip > Places");
+	});
+
+	it("lays out only the tree it adds to, and keeps unknown keys", () => {
+		const data = mindmap("A\n  B\nC\n  D");
+		data.extra = { keep: true };
+		byText(data, "D").x = 999;
+		byText(data, "B").custom = 1;
+		const out = add(data, "B", "- new").data!;
+		expect(byText(out, "D").x).toBe(999);
+		expect(out.extra).toEqual({ keep: true });
+		expect(byText(out, "B").custom).toBe(1);
+	});
+
+	it("refuses a canvas that isn't a mind map", () => {
+		expect(add(mindmap("A", { plain: true }), "A", "- x")).toMatchObject({ exitCode: 1 });
+	});
+});
+
+describe("convert", () => {
+	const plain = () => {
+		const data = mindmap("Trip\n  Food\n  Places", { plain: true, marks: false });
+		byText(data, "Food").color = "#123456";
+		return deepFreeze(data);
+	};
+
+	it("makes a mind map of a canvas of trees, as the plugin's command does", () => {
+		const result = convert(plain(), { newId: sequentialIds() });
+		expect(result).toMatchObject({ exitCode: 0, stdout: "3 nodes in 1 tree." });
+		const out = result.data!;
+		expect(validate(out).exitCode).toBe(0);
+		// The canvas's own colour is kept.
+		expect(byText(out, "Food")).toMatchObject({ color: "#123456", mindmap: { style: { color: "#123456" }, estimated: true } });
+
+		const converted = convertToMindmap(plain(), { layout: "balanced", newId: sequentialIds() });
+		if (!converted.ok) throw new Error("should convert");
+		const themed = setTheme(converted.data, "classic");
+		const plugin = commit(plain(), () => adoptColors(themed), { sizes: (d, ids) => estimateSizes(d, ids), estimated: true });
+		expect(out).toEqual(plugin);
+	});
+
+	it("takes a layout and a theme", () => {
+		expect(convert(plain(), { layout: "down", theme: "minimal" }).data!.mindmap).toEqual({ version: 1, layout: "down", theme: "minimal" });
+	});
+
+	it("refuses a canvas that isn't a clean forest, saying why", () => {
+		const data = mindmap("A\n  B", { plain: true, marks: false });
+		data.edges.push({ id: "back", fromNode: "B", toNode: "A" });
+		const result = convert(data);
+		expect(result.exitCode).toBe(1);
+		expect(result.data).toBeUndefined();
+		expect(result.stderr).toContain("cycle");
+		expect(convert(loadFixture("sample.canvas")).stderr).toContain("Group");
+	});
+
+	it("refuses a mind map", () => {
+		expect(convert(mindmap("A")).exitCode).toBe(1);
+	});
+});
+
+describe("relayout", () => {
+	const base = () => deepFreeze(measured(made(TRIP, { newId: sequentialIds() })));
+
+	it("changes the layout as the plugin's command does, keeping measured sizes", () => {
+		const data = base();
+		const out = relayout(data, { layout: "down" }).data!;
+		expect(out).toEqual(commit(data, (d) => setLayout(normalize(d).data, "down").data));
+		expect(out.mindmap?.layout).toBe("down");
+		expect(out.nodes.map((n) => [n.width, n.height])).toEqual(data.nodes.map((n) => [n.width, n.height]));
+		expect(validate(out).exitCode).toBe(0);
+	});
+
+	it("guesses sizes again only where the new theme draws text differently", () => {
+		const data = base();
+		const out = relayout(data, { theme: "high-contrast" }).data!;
+		expect(byText(out, "Kyoto").mindmap?.estimated).toBe(true);
+		expect(validate(out).exitCode).toBe(0);
+		// The same theme again changes nothing about how text draws.
+		expect(relayout(data, { theme: "classic" }).data).toEqual(data);
+	});
+
+	it("estimates again the nodes still marked as estimates", () => {
+		const data = made(TRIP);
+		byText(data, "Kyoto").width = 999;
+		expect(byText(relayout(data).data!, "Kyoto").width).toBeLessThan(200);
+	});
+
+	it("repairs what validate reports", () => {
+		const data = made(TRIP);
+		delete byText(data, "Places").mindmap!.order;
+		delete byText(data, "Places").color;
+		byText(data, "Kyoto").x += 500;
+		data.edges.push({ id: "dangling", fromNode: "gone", toNode: "also" });
+		expect(validate(data).exitCode).toBe(1);
+		expect(validate(relayout(data).data!).exitCode).toBe(0);
+	});
+});
+
 describe("the bundled tool", () => {
 	const repo = fileURLToPath(new URL("..", import.meta.url));
 	let folder: string;
@@ -186,6 +328,31 @@ describe("the bundled tool", () => {
 		expect(readdirSync(join(folder, "maps"))).toEqual(["trip.canvas"]);
 		expect(run(["validate", "maps/trip.canvas"]).status).toBe(0);
 		expect(run(["outline", "maps/trip.canvas"]).stdout).toBe(`${TRIP}\n`);
+	});
+
+	it("adds, relays out and converts in place", () => {
+		expect(run(["create", "--outline", "-", "-o", "edit.canvas"], TRIP).status).toBe(0);
+		expect(run(["add", "edit.canvas", "--under", "Kyoto", "--outline", "-"], "- Temples").status).toBe(0);
+		expect(run(["relayout", "edit.canvas", "--layout", "right", "--theme", "minimal"]).status).toBe(0);
+		expect(run(["validate", "edit.canvas"]).status).toBe(0);
+		expect(run(["outline", "edit.canvas", "--node", "Kyoto"]).stdout).toBe("- Kyoto\n\t- Temples\n");
+
+		writeFileSync(join(folder, "plain.canvas"), JSON.stringify(mindmap("A\n  B", { plain: true, marks: false })));
+		expect(run(["convert", "plain.canvas", "-o", "converted.canvas"]).status).toBe(0);
+		expect(run(["validate", "plain.canvas"]).status).toBe(2);
+		expect(run(["convert", "plain.canvas"]).status).toBe(0);
+		expect(run(["validate", "plain.canvas"]).status).toBe(0);
+	});
+
+	it("leaves a canvas it can't convert untouched", () => {
+		const data = mindmap("A\n  B", { plain: true, marks: false });
+		data.edges.push({ id: "back", fromNode: "B", toNode: "A" });
+		const text = JSON.stringify(data);
+		writeFileSync(join(folder, "cycle.canvas"), text);
+		const result = run(["convert", "cycle.canvas"]);
+		expect(result.status).toBe(1);
+		expect(result.stderr).toContain("cycle");
+		expect(readFileSync(join(folder, "cycle.canvas"), "utf8")).toBe(text);
 	});
 
 	it("won't replace a file without --force", () => {
