@@ -1,0 +1,9 @@
+{
+  "id": "canvas-mindmap-spike",
+  "name": "Canvas Mindmap (spike)",
+  "version": "0.0.1",
+  "minAppVersion": "1.5.0",
+  "description": "Throwaway spike that tests the Obsidian canvas internals the mind map plugin relies on.",
+  "author": "canvas-mindmap",
+  "isDesktopOnly": false
+}

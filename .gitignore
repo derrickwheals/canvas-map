@@ -16,3 +16,11 @@ Icon
 .Trashes
 .VolumeIcon.icns
 .com.apple.timemachine.donotpresent
+
+### Node / build
+node_modules/
+# Spike build output (rebuilt by `npm run build` in spike/)
+test-vault/.obsidian/plugins/*/main.js
+
+### Obsidian test vault: per-user UI state
+test-vault/.obsidian/workspace*.json

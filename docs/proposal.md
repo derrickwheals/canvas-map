@@ -6,7 +6,7 @@ An Obsidian plugin that turns an ordinary `.canvas` file into a MindNode-style m
 
 1. **The canvas file is the source of truth.** No sidecar files. The mind map structure comes from the nodes and edges that are already in the file, plus a small namespaced block of extra data.
 2. **Degrade gracefully.** A mind map opened in another JSON Canvas viewer, or in Obsidian without the plugin, should still look like a reasonable, coloured tree. Plugin-only features (rich styles, folding) add to that. Nothing depends on them.
-3. **Opt-in per canvas.** The plugin changes keyboard behaviour and moves nodes only in canvases marked as mind maps, so ordinary canvases behave as before.
+3. **Mind-map canvases are dedicated.** A canvas is either a mind map or an ordinary canvas, never a mix. The plugin changes keyboard behaviour and moves nodes only in canvases marked as mind maps, and ordinary canvases behave exactly as before. In a mind-map canvas, every node belongs to a tree (see 2.1).
 4. **Pure core, thin adapter.** All tree logic, layout and style resolution is plain TypeScript working on `CanvasData` JSON. It can be unit-tested without Obsidian. A thin adapter is the only code that touches Obsidian's undocumented canvas internals.
 
 ## 2. Data model
@@ -19,6 +19,7 @@ JSON Canvas has no notion of hierarchy, so the tree is defined by edges:
 - A **root** is a node with no incoming tree edge and at least one outgoing tree edge, or a node explicitly marked as a root.
 - Any other edge is a **relation** (a cross-link). It is drawn as usual but ignored by layout and navigation.
 - One canvas can hold several roots, and so several mind maps. Each tree is laid out on its own and anchored at its root's position.
+- No free-form content in a mind-map canvas. A node with no edges at all is a new single-node tree (its own root), so it can grow with Tab. Groups aren't created or laid out in version 1. If a mind-map canvas is opened and contains a group or a node the rules can't place, the plugin shows a notice and leaves it untouched rather than guessing.
 
 Sibling order is stored explicitly. Without that, order would fall back to sorting by `y` (or `x` in a downward layout), which is what a plain canvas implies.
 
@@ -58,7 +59,7 @@ The spec doesn't forbid extra keys, and Obsidian has been observed to keep unkno
 
 ### 2.3 Portable fallback ("baking")
 
-After each change the plugin also writes the resolved style into the spec's own `color` fields on nodes and edges, using a preset where one is close enough or hex otherwise. Other viewers then show branch colours even though they ignore everything else. Tree edges are written with `fromSide`/`toSide` set and `toEnd: "none"`, so they look like mind-map branches rather than flowchart arrows.
+After each change the plugin also writes the resolved style into the spec's own `color` fields on nodes and edges, using a preset where one is close enough or hex otherwise. When the canvas is opened without the plugin, whether in Obsidian with the plugin disabled or in another JSON Canvas viewer, it falls back to these baked colours. Shapes, font sizes and edge widths are plugin-only and simply disappear. This is the agreed level of support for viewing without the plugin; no CSS snippet export is planned. Tree edges are written with `fromSide`/`toSide` set and `toEnd: "none"`, so they look like mind-map branches rather than flowchart arrows.
 
 ## 3. Architecture
 
@@ -92,15 +93,18 @@ Every user action runs the same loop: **read** the canvas data, apply a **pure o
 
 Obsidian has no public canvas editing API. Existing plugins (Canvas Mindmap, Advanced Canvas) reach the internal `Canvas` object through `view.canvas` and patch it with `monkey-around`. The bridge wraps exactly the surface we need:
 
-| Need | Internal surface, to confirm in the spike |
+Confirmed in the phase 0 spike on Obsidian 1.15.1 (see `docs/spike-findings.md`):
+
+| Need | Internal surface |
 |---|---|
-| Read state | `canvas.getData()` |
-| Create a node or edge | `canvas.createTextNode(...)`, or `importData` with new entries |
-| Move or resize | `node.moveAndResize(...)` |
-| Selection and editing | `canvas.selectOnly(node)`, `node.startEditing()` |
-| Undo grouping | `canvas.history` / `pushHistory`, so one Tab is one undo step |
+| Read state | `canvas.getData()`. Extension keys are in `node.unknownData` / `edge.unknownData`, and top-level ones in `canvas.data`. |
+| Apply a patch (create, move, restyle) | `canvas.importData({ nodes, edges }, false)`: upserts by id and leaves everything else alone |
+| Remove | `canvas.removeNode(node)` / `canvas.removeEdge(edge)` |
+| Selection and editing | `canvas.selectOnly(node)`, `node.startEditing()` (deferred one tick), `node.blur()` to end editing |
+| Undo grouping | `canvas.requestSave()` alone. It pushes history through a debounced `requestPushHistory`. **Never** call `pushHistory` as well, because that records a duplicate step. |
 | Persist | `canvas.requestSave()` |
-| React to change | patch `canvas.requestSave` or the node change hooks, then re-decorate |
+| Keyboard | Capture-phase `keydown` on `window`. Keys typed while editing arrive as untrusted events forwarded from the editor, so don't filter on `isTrusted`. |
+| React to change | patch `canvas.requestSave` or the node change hooks, then re-decorate (still to be built) |
 
 Keep this file small and typed with our own interfaces, so an Obsidian update breaks one module, not the whole plugin. Pin a minimum Obsidian version and run a smoke test on each new release.
 
@@ -120,7 +124,7 @@ The plugin listens for keydown on the canvas container during the capture phase.
 | Arrow keys | Navigate. Towards the root goes to the parent, away from the root goes to the first or last-visited child, and up/down go to the previous/next sibling. Direction follows the side the branch is on. |
 | Cmd/Ctrl+↑/↓ | Move the node up or down among its siblings |
 | Cmd/Ctrl+. | Fold or unfold the subtree |
-| Delete/Backspace | Delete the node. Children are re-attached to the parent (Shift+Delete removes the whole subtree; configurable) |
+| Delete/Backspace | Delete the node and its whole subtree, as one undo step. The parent (or previous sibling) is selected next. |
 | Cmd/Ctrl+D | Duplicate the subtree |
 | Cmd/Ctrl+Shift+L | Re-run layout |
 
@@ -149,7 +153,9 @@ All bindings can be changed in settings. Each one is also registered as an Obsid
 ## 5. Automatic layout
 
 - **Algorithm:** a tidy tree that handles variable node sizes (van der Ploeg's non-layered tidy tree). Parents are centred on their children and subtrees never overlap. It runs in linear time, which is fine for maps with thousands of nodes.
-- **Modes:** `right` (classic), `balanced` (MindNode's default: first-level branches alternate or are weighed by subtree height, and each node's `side` is kept so they don't flip), `left`, `down`.
+- **Modes:** `balanced` is the **default** (as in MindNode): first-level branches are split between left and right, weighed by subtree height, and each node keeps its `side` so branches don't flip as the map grows. Supporting several layouts is a requirement, not an extra. Version 1 ships `balanced`, `right`, `left` and `down` (org chart), and later modes can be added, such as `up`, a timeline, or a compact list-like outline layout.
+- **Pluggable layouts:** each mode implements one interface, `layout(tree, sizes, options) -> positions + edge sides`, registered by name. Adding a mode doesn't touch the rest of the code.
+- **Choosing a layout:** a plugin setting holds the default for new maps (`balanced` out of the box). `mindmap.layout` on the canvas overrides it for one file, and a per-root override allows two trees in one canvas to differ. A "Change layout" command and a picker in the style panel switch modes, and the change is one undo step. Switching away from `balanced` keeps the stored `side` values, so switching back restores the original arrangement.
 - **Node sizing:** text nodes auto-fit their content by measuring the rendered DOM, with a maximum width so long text wraps. Size changes after editing trigger a re-layout.
 - **Spacing:** horizontal gap per level and vertical gap between siblings, both set in settings. They can be overridden per canvas.
 - **Edge sides:** for tree edges, `fromSide` and `toSide` are recomputed from the side each branch is on.
@@ -196,7 +202,7 @@ Style properties for version 1: `color`/`fill` (with `"branch"` meaning "inherit
 - **Non-text nodes** (file, link, group) can be tree nodes. They get layout and borders, but Tab/Enter always create text nodes.
 - **Groups** are ignored by layout in version 1. A group that wraps a subtree could be resized to fit it later.
 - **Cycles or several parents** in hand-drawn edges: the first tree edge wins and the rest are downgraded to relations, with a notice.
-- **Converting an existing canvas:** a "Make mind map from selection" command picks the root, infers the tree and lays it out once.
+- **Creating and converting:** "New mind map" creates a fresh mind-map canvas with a root node. "Convert canvas to mind map" works only when the whole canvas is already a tree, or several trees. If anything doesn't fit, it offers "Copy selection into a new mind map" instead. That command picks the root, infers the tree, lays it out once and leaves the original canvas untouched, so content is never mixed.
 - **Undo:** each operation is one history entry, layout moves included.
 - **External edits and sync:** when the file changes on disk, re-derive the tree. Never rewrite unless the user acts.
 - **Performance:** batch DOM writes and re-decorate only changed nodes. Test with a map of about 2,000 nodes.
@@ -224,9 +230,11 @@ Recommendation: build a new plugin around the pure core described here. Layout, 
 
 Stack: TypeScript, the official Obsidian sample-plugin esbuild template, `monkey-around` for patching, and Vitest for the core (which has no Obsidian imports, so tests run in Node).
 
-## 10. Open questions
+## 10. Decisions
 
-1. When a node is deleted, should its children be re-attached to the parent (safer) or removed with it (MindNode's behaviour)?
-2. Should the default layout be `balanced` (like MindNode) or `right` (easier to read in a narrow pane)?
-3. Should one canvas be able to mix mind-map trees and free-form content, or should mind-map mode take over the whole canvas?
-4. How far should we go for other viewers: bake colours only, or also write a CSS snippet export?
+Settled on 2026-12-06:
+
+1. **Deleting a node deletes its whole subtree,** as one undo step (section 4.1).
+2. **The default layout is `balanced`,** and supporting several layouts is a requirement: pluggable modes, chosen per plugin, per canvas and per tree (section 5).
+3. **Mind maps and free-form content are not mixed.** A mind-map canvas holds only trees; ordinary canvases are untouched (sections 1, 2.1 and 7).
+4. **Viewing without the plugin uses the baked colours.** No other fallback, such as a CSS snippet export, is planned (section 2.3).

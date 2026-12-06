@@ -1,0 +1,17 @@
+{
+  "name": "canvas-mindmap-spike",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Phase 0 spike: verify Obsidian canvas internals for the canvas-mindmap plugin",
+  "scripts": {
+    "build": "tsc --noEmit && node esbuild.config.mjs",
+    "dev": "node esbuild.config.mjs --watch"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "builtin-modules": "^4.0.0",
+    "esbuild": "^0.24.0",
+    "obsidian": "latest",
+    "typescript": "^5.6.0"
+  }
+}

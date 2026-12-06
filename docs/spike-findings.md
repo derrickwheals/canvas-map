@@ -1,0 +1,70 @@
+# Phase 0 spike: findings
+
+Run on 2026-12-06 against Obsidian 1.15.1 (macOS, desktop). The spike plugin is in `spike/` and builds into `test-vault/.obsidian/plugins/canvas-mindmap-spike/`. Every result below was observed in the running app, driven through `obsidian eval` and real key events sent with Chrome DevTools Protocol (`Input.dispatchKeyEvent`). None of it is inferred from reading code.
+
+## Results
+
+| # | Assumption | Result |
+|---|---|---|
+| 1 | Unknown `mindmap` keys survive Obsidian's own save | **Pass** |
+| 2 | Tab/Enter can be intercepted before Obsidian handles them | **Pass** |
+| 3 | We can create a node and edge, select the node and enter edit mode | **Pass** |
+| 4 | One operation can be one undo step | **Pass**, with one gotcha (below) |
+
+### 1. Extension data persists
+
+- After Obsidian rewrote the file, the top-level `mindmap` object, every node's `mindmap` and every edge's `mindmap` were all still there. Obsidian reformats the file and reorders keys, but keeps them.
+- In memory, unknown keys live in `node.unknownData` and `edge.unknownData`. `canvas.data` also keeps the top-level `mindmap` key.
+- Nodes and edges created through `importData` with `mindmap` keys are written to disk with those keys.
+
+### 2. Keyboard interception
+
+- A `keydown` listener on `window` in the capture phase receives a real Tab before Obsidian does. `preventDefault()` + `stopImmediatePropagation()` stops Obsidian's own handling: the event never reached a bubble-phase listener on `document`.
+- **While a text node is being edited**, keys come from the CodeMirror editor (`.cm-content`). Obsidian forwards them to the main window as **untrusted** events (`isTrusted: false`). Cancelling that forwarded copy is enough: Enter while editing saved the typed text and created a sibling, with no newline added to the text.
+- Shift+Enter passes through, and the editor adds a newline as expected.
+- Don't filter on `isTrusted`, or every key typed in the editor will be ignored.
+
+### 3. Create, select, edit
+
+- `canvas.importData({ nodes: [...], edges: [...] }, false)` **upserts by id**: existing ids get `setData(...)`, new ids are created, and with `clear = false` everything else is untouched. If `fromSide`/`toSide` are left out of an edge, Obsidian works them out.
+- This is what the planned "diff → patch" bridge needs: import only the changed nodes and edges. Removals still need `canvas.removeNode` / `canvas.removeEdge`, or an import with `clear = true`.
+- `canvas.nodes.get(id)` returns the live node straight after the import. `canvas.selectOnly(node)` followed by `node.startEditing()` (deferred with `setTimeout(0)`) left the new node selected and in edit mode with keyboard focus. Typing went straight into it.
+- `node.blur()` ends editing, keeps the node selected and keeps its text. The plugin can use it to implement Esc itself if needed.
+
+### 4. Undo
+
+- `canvas.requestSave()` is `this.data = this.getData(); this.requestPushHistory(this.data); this.view.requestSave()`. `requestPushHistory` is **debounced**.
+- **Gotcha:** calling `canvas.pushHistory(...)` as well records a duplicate entry, so one undo steps back to an identical state and appears to do nothing. With `importData` followed by `requestSave()` only, the add-child operation was exactly one undo step (4→5→4 nodes, 3→4→3 edges).
+- History is `canvas.history = { data, current, max: 100 }`, and `canvas.undo()` calls `applyHistory`, which re-imports a full snapshot with `clear = true`.
+- Because the push is debounced, several operations in quick succession (for example, add child then layout) will combine into one undo step. That's what we want, but it also means an undo pressed within the debounce window could miss the latest change. Measure the delay in phase 1.
+
+## Confirmed internal surface (Obsidian 1.15.1)
+
+- **Canvas:** `getData`, `setData`, `importData(data, clear)`, `requestSave(pushHistory = true)`, `pushHistory`, `undo`, `redo`, `applyHistory`, `history`, `nodes` (Map), `edges` (Map), `selection` (Set), `selectOnly`, `deselectAll`, `panIntoView`, `zoomToSelection`, `zoomToFit`, `removeNode`, `removeEdge`, `getEdgesForNode`, `onKeydown`, `wrapperEl`, `view.file`.
+- **Node:** `id`, `x`, `y`, `width`, `height`, `text`, `color`, `isEditing`, `unknownData`, `nodeEl`, `getData`, `setData`, `moveTo`, `moveAndResize`, `resize`, `startEditing`, `blur`, `setColor`, `getBBox`.
+- **Edge:** `from` / `to` (`{ node, side, end }`), `unknownData`, `path`, `lineGroupEl`, `getData`, `setData`, `setColor`, `updatePath`.
+
+## Things the spike surfaced for the real plugin
+
+- **Don't override `Component` methods by accident.** `Plugin` extends `Component`, which already has `addChild`. The spike's first draft named an operation `addChild`, and TypeScript caught it. Overriding it would have broken the plugin's lifecycle. Keep tree operations in the pure core, not as methods on the plugin class.
+- **Check which view is active by type.** `getActiveViewOfType(ItemView)` returns the file explorer when it has focus, so test for `getViewType() === "canvas"` explicitly. Only handle keys when a canvas is the active view, so Enter in the file explorer can't create nodes.
+- **Detecting a mind-map canvas** by reading the file for the top-level `mindmap` key on `file-open` works. `canvas.data.mindmap` is also available in memory and avoids the file read.
+
+## Not tested yet (needs a person at the keyboard)
+
+1. Real typing (not CDP) in a node: Tab and Enter while editing, Esc to leave editing. Esc didn't work under CDP, but focus had moved to `<body>` because of the scripting, so that result says nothing about real use.
+2. IME composition (e.g. Japanese input): Enter that confirms a composition must not create a node. The handler checks `e.isComposing`, but this is untested.
+3. Mobile, and how the plugin behaves alongside Advanced Canvas and the Canvas Mindmap plugin.
+4. How long the `requestPushHistory` debounce is.
+
+## How to rerun
+
+```bash
+cd spike && npm install && npm run build        # builds into test-vault
+obsidian vault=test-vault plugin:reload id=canvas-mindmap-spike
+obsidian vault=test-vault eval code="mmSpike.persistenceCheck().then(JSON.stringify)"
+obsidian vault=test-vault eval code="mmSpike.undoCheck().then(JSON.stringify)"
+cp test-vault/spike.original.canvas test-vault/spike.canvas   # reset the fixture
+```
+
+Manual: open `spike.canvas`, click a node, then press Tab for a child or Enter for a sibling, and type.

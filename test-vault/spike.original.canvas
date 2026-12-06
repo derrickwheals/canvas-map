@@ -1,0 +1,56 @@
+{
+	"mindmap":{"version":1,"theme":"classic","layout":"balanced"},
+	"nodes":[
+		{
+			"id":"root",
+			"type":"text",
+			"text":"Root",
+			"x":0,
+			"y":0,
+			"width":180,
+			"height":60,
+			"color":"5",
+			"mindmap":{"role":"root"}
+		},
+		{
+			"id":"a",
+			"type":"text",
+			"text":"Branch A",
+			"x":280,
+			"y":-60,
+			"width":160,
+			"height":50,
+			"mindmap":{"order":0,"side":"right"}
+		},
+		{
+			"id":"b",
+			"type":"text",
+			"text":"Branch B",
+			"x":280,
+			"y":60,
+			"width":160,
+			"height":50,
+			"mindmap":{"order":1,"side":"right"}
+		}
+	],
+	"edges":[
+		{
+			"id":"e-a",
+			"fromNode":"root",
+			"fromSide":"right",
+			"toNode":"a",
+			"toSide":"left",
+			"toEnd":"none",
+			"mindmap":{"tree":true}
+		},
+		{
+			"id":"e-b",
+			"fromNode":"root",
+			"fromSide":"right",
+			"toNode":"b",
+			"toSide":"left",
+			"toEnd":"none",
+			"mindmap":{"tree":true}
+		}
+	]
+}
