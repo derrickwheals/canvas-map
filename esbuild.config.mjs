@@ -22,6 +22,7 @@ const ctx = await esbuild.context({
 	outfile: `${outdir}/main.js`,
 });
 copyFileSync("manifest.json", `${outdir}/manifest.json`);
+copyFileSync("styles.css", `${outdir}/styles.css`);
 if (watch) await ctx.watch();
 else {
 	await ctx.rebuild();

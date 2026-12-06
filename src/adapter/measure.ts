@@ -87,7 +87,7 @@ export function measureTextNode(node: InternalNode, limits: FitLimits): Size | n
 }
 
 /**
- * Measured sizes, remembered by text and limits so that unchanged nodes aren't measured again.
+ * Measured sizes, remembered by text, style and limits so that unchanged nodes aren't measured again.
  * The text is what was rendered, so a node is never cached against text it isn't showing yet.
  */
 export class Sizer {
@@ -109,7 +109,9 @@ export class Sizer {
 		for (const id of ids) {
 			const node = canvas.nodes.get(id);
 			if (!node || this.stale.has(node) || typeof node.text !== "string") continue;
-			const key = `${limits.minWidth}|${limits.maxWidth}|${node.text}`;
+			// The decorator's fingerprint of the styles that change the text's size (font, border).
+			const metrics = node.nodeEl?.dataset.mmMetrics ?? "";
+			const key = `${limits.minWidth}|${limits.maxWidth}|${metrics}|${node.text}`;
 			let size = this.cache.get(key);
 			if (!size) {
 				const measured = measureTextNode(node, limits);

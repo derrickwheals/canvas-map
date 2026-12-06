@@ -1,0 +1,101 @@
+/*
+ * Canvas Mindmap: the rich styling layer (proposal section 6.1). The plugin tags mind-map nodes
+ * and tree edges with data-mm-depth, data-mm-role, data-mm-branch, data-mm-collapsed and
+ * data-mm-shape, and sets these custom properties, resolved from the theme and style rules:
+ *
+ *   --mm-fill  --mm-stroke  --mm-text  --mm-branch  --mm-font-size  --mm-font-weight
+ *   --mm-border-width  --mm-edge-color  --mm-edge-width
+ *
+ * A CSS snippet can target the same attributes, e.g. .canvas-node[data-mm-depth="2"].
+ */
+
+.canvas-node.mm-node > .canvas-node-container {
+	border-width: var(--mm-border-width, var(--border-width));
+	border-color: var(--mm-stroke, rgb(var(--canvas-color)));
+	border-radius: var(--radius-m);
+}
+
+/* Obsidian draws a themed node's outline as an inset shadow; the border is the outline here. */
+.canvas-node.mm-node:not(.is-focused):not(.is-selected) > .canvas-node-container {
+	box-shadow: none;
+}
+
+.canvas-node.mm-node[data-mm-fill] > .canvas-node-container,
+.canvas-node.mm-node[data-mm-fill] .canvas-node-content {
+	background: var(--mm-fill);
+}
+
+.canvas-node.mm-node .canvas-node-content .markdown-rendered,
+.canvas-node.mm-node .canvas-node-content .cm-content {
+	font-size: var(--mm-font-size, inherit);
+	font-weight: var(--mm-font-weight, inherit);
+	color: var(--mm-text, inherit);
+}
+
+/* Shapes */
+.canvas-node.mm-node[data-mm-shape="rect"] > .canvas-node-container {
+	border-radius: 0;
+}
+.canvas-node.mm-node[data-mm-shape="rounded"] > .canvas-node-container {
+	border-radius: 12px;
+}
+.canvas-node.mm-node[data-mm-shape="pill"] > .canvas-node-container {
+	border-radius: 9999px;
+}
+.canvas-node.mm-node[data-mm-shape="pill"] .canvas-node-content {
+	padding-inline: 8px;
+}
+.canvas-node.mm-node[data-mm-shape="underline"] > .canvas-node-container {
+	border-style: none none solid none;
+	border-radius: 0;
+	background: transparent;
+}
+.canvas-node.mm-node[data-mm-shape="none"] > .canvas-node-container {
+	border-color: transparent;
+	background: transparent;
+}
+.canvas-node.mm-node[data-mm-shape="underline"]:not([data-mm-fill]) .canvas-node-content,
+.canvas-node.mm-node[data-mm-shape="none"]:not([data-mm-fill]) .canvas-node-content {
+	background: transparent;
+}
+
+/* Tree edges: colour and width by level and branch. */
+.mm-edge.mm-edge .canvas-display-path {
+	stroke: var(--mm-edge-color, rgb(var(--canvas-color)));
+	stroke-width: var(--mm-edge-width, var(--canvas-edge-width, 3px));
+}
+.mm-edge.mm-edge .canvas-path-end {
+	fill: var(--mm-edge-color, rgb(var(--canvas-color)));
+}
+
+/* Theme picker and style panel */
+.mm-theme-row {
+	display: flex;
+	align-items: center;
+	gap: var(--size-4-2);
+}
+.mm-swatches {
+	display: inline-flex;
+	gap: 2px;
+}
+.mm-swatch {
+	display: inline-block;
+	width: 12px;
+	height: 12px;
+	border-radius: 3px;
+	border: 1px solid var(--background-modifier-border);
+}
+.mm-style-panel .setting-item {
+	padding: var(--size-4-2) 0;
+}
+.mm-style-panel .mm-muted {
+	color: var(--text-muted);
+	font-size: var(--font-ui-small);
+}
+.mm-style-panel input[type="color"] {
+	width: 32px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	background: none;
+}

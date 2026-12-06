@@ -2,9 +2,9 @@
 
 ## Layout
 
-- `src/core/` is pure TypeScript with no Obsidian imports. It holds the data model, the operations, the diff, the key bindings (`keymap.ts`), arrow-key navigation (`navigate.ts`), the action dispatcher (`actions.ts`) and, from phase 3, layout (`layout/`). It is unit-tested in Node.
-- `src/adapter/` is the only code that touches Obsidian's canvas internals. `canvas-bridge.ts` reads and patches the canvas, `controller.ts` runs one action (read, measure, operate and lay out, diff, apply, focus), `keyboard.ts` decides which keys are the plugin's, `measure.ts` fits text nodes to their text and `auto-layout.ts` re-fits a tree after an edit ends.
-- `src/main.ts` is the plugin: key interception, commands, "New mind map", "Convert canvas to mind map", the layout commands (with `src/ui/layout-picker.ts`) and the settings tab (`src/ui/settings-tab.ts`).
+- `src/core/` is pure TypeScript with no Obsidian imports. It holds the data model, the operations, the diff, the key bindings (`keymap.ts`), arrow-key navigation (`navigate.ts`), the action dispatcher (`actions.ts`), layout (`layout/`) and, from phase 4, styling (`style/`: themes, the cascade, baking colours into `color`, and the style edits). It is unit-tested in Node.
+- `src/adapter/` is the only code that touches Obsidian's canvas internals. `canvas-bridge.ts` reads and patches the canvas, `controller.ts` runs one action (read, measure, operate and lay out, diff, apply, focus), `keyboard.ts` decides which keys are the plugin's, `measure.ts` fits text nodes to their text, `auto-layout.ts` re-fits a tree after an edit ends and `dom-decorator.ts` tags node and edge elements with `data-mm-*` attributes and CSS variables, which `styles.css` (at the repository root, copied into the build) turns into the look.
+- `src/main.ts` is the plugin: key interception, commands, "New mind map", "Convert canvas to mind map", the layout commands (with `src/ui/layout-picker.ts`), the theme command (`src/ui/theme-picker.ts`), the style panel (`src/ui/style-panel.ts`) and the settings tab (`src/ui/settings-tab.ts`).
 
 ## Commands
 
@@ -12,14 +12,14 @@
 npm test                    # unit tests (Vitest)
 npm run typecheck
 npm run build               # typecheck, then bundle into test-vault/.obsidian/plugins/canvas-mindmap/
-npm run dev                 # rebuild on change
+npm run dev                 # rebuild on change (styles.css is copied once, at start)
 obsidian vault=test-vault plugin:reload id=canvas-mindmap
 node scripts/e2e/run.mjs    # end-to-end check in the running app (see below)
 ```
 
 ## End-to-end check
 
-`scripts/e2e/run.mjs` checks the phase 2 and phase 3 exit criteria in the real app. It needs Obsidian running with `test-vault` open and the plugin built. It reloads the plugin, creates a new mind map and builds a 3-level map with real key events sent through the Chrome DevTools Protocol. It then exercises the other node keys and undo, checks that an ordinary canvas is left alone until it is converted, and checks the file written to disk. A second map checks layout in the app: no overlaps, a root that doesn't move, nodes fitted to their text, one undo for an edit and its refit, Mod+Shift+L, pinning, and switching to the `down` layout through the picker. It prints one PASS/FAIL line per check and exits non-zero on failure.
+`scripts/e2e/run.mjs` checks the phase 2, 3 and 4 exit criteria in the real app. It needs Obsidian running with `test-vault` open and the plugin built. It reloads the plugin, creates a new mind map and builds a 3-level map with real key events sent through the Chrome DevTools Protocol. It then exercises the other node keys and undo, checks that an ordinary canvas is left alone until it is converted, and checks the file written to disk. A second map checks layout in the app: no overlaps, a root that doesn't move, nodes fitted to their text, one undo for an edit and its refit, Mod+Shift+L, pinning, and switching to the `down` layout through the picker. A third map checks styling: nodes tagged by depth, role and branch, text sized and branches coloured by the theme, a level rule, a branch rule and elbow branch lines set through the style panel (each undone with one Cmd+Z), switching theme through the picker, and the baked colours in the file on disk. It prints one PASS/FAIL line per check and exits non-zero on failure.
 
 The phase 3 exit criterion, no overlaps on 500 random trees with the root never moving, is a property test in `test/layout.test.ts`, run for each of the four layouts.
 

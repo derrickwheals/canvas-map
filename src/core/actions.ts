@@ -6,7 +6,8 @@
  * Structural actions normalize the canvas first (proposal 2.2: tree flags, orders and sides that
  * were only inferred get written down), so the first edit to a hand-drawn map also writes those
  * marks, in the same undo step. Then the trees they touched are laid out (proposal 5), with any
- * measured node sizes, again in the same step. Navigation never changes the data.
+ * measured node sizes, and styled (proposal 6: colours baked into `color`), again in the same step.
+ * Navigation never changes the data.
  */
 
 import type { ActionId } from "./keymap";
@@ -28,6 +29,7 @@ import {
 	type OpOptions,
 	type OpResult,
 } from "./ops";
+import { adoptColors, restyle, type StyleOptions } from "./style";
 import type { CanvasData } from "./types";
 
 export interface ActionOutcome {
@@ -46,6 +48,8 @@ export interface ActionContext extends OpOptions {
 	sizes?: ReadonlyMap<string, Size>;
 	/** Spacing defaults from the settings. */
 	spacing?: Partial<Spacing>;
+	/** Themes and the default theme, for styling (proposal 6). */
+	style?: StyleOptions;
 }
 
 const NAVIGATION: Partial<Record<ActionId, Direction>> = {
@@ -101,7 +105,8 @@ export function runAction(action: ActionId, data: CanvasData, nodeId: string, co
 
 	const entry = STRUCTURAL[action];
 	if (!entry) return null;
-	const normalized = normalize(data, context).data;
+	// Colours set by hand are kept as style overrides before anything moves (see `adoptColors`).
+	const normalized = adoptColors(normalize(data, context).data, context.style);
 	const before = buildForest(normalized);
 	const tree = before.nodes.get(nodeId);
 	if (!tree) return null;
@@ -111,7 +116,7 @@ export function runAction(action: ActionId, data: CanvasData, nodeId: string, co
 		// normalization would be a surprising undo step, so leave the canvas alone.
 		return unchanged(result.focus ?? nodeId);
 	}
-	const laid = layoutTouched(result.data, [tree.root], result.focus, context);
+	const laid = restyle(layoutTouched(result.data, [tree.root], result.focus, context), context.style);
 	if (!result.changed && laid === result.data) return unchanged(result.focus ?? nodeId);
 	return { data: laid, changed: true, focus: result.focus, edit: entry.edit };
 }

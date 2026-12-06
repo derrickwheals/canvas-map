@@ -101,7 +101,7 @@ Every user action runs the same loop: **read** the canvas data, apply a **pure o
 
 Obsidian has no public canvas editing API. Existing plugins (Canvas Mindmap, Advanced Canvas) reach the internal `Canvas` object through `view.canvas` and patch it with `monkey-around`. The bridge wraps exactly the surface we need:
 
-Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phases 2 and 3 on 1.16.0 (see `docs/spike-findings.md`):
+Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phases 2 to 4 on 1.16.0 (see `docs/spike-findings.md`):
 
 | Need | Internal surface |
 |---|---|
@@ -115,7 +115,9 @@ Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phases 2 and 3 on 1.16.
 | Notice the end of editing | `setIsEditing(false)` on the nodes' shared prototype. The rendered text catches up one animation frame later. |
 | Amend the last undo step | When nothing is waiting to be recorded, replace `canvas.history.data[current]` after `requestSave()` and `requestPushHistory.cancel()`. |
 | Keyboard | A catch-all handler at the front of `app.scope` and of each canvas view's `scope`, so it runs before Obsidian's hotkeys (F2 renames the file) and the canvas's own arrow keys. A capture-phase `keydown` on `window` as a fallback. Keys typed while editing arrive as untrusted events forwarded from the editor, so don't filter on `isTrusted`. |
-| React to change | patch `canvas.requestSave` or the node change hooks, then re-decorate (still to be built) |
+| React to change | Wrap `requestSave` and `applyHistory` (undo and redo save through the view, not the canvas) on the canvases' shared prototype, then re-decorate in the next frame. `updateSelection` is the funnel for every selection change. |
+| Top-level data | Replace `canvas.data` rather than changing it in place: once a step is recorded or undone, `canvas.data` *is* that history entry. |
+| Edge drawing | `edge.updatePath()` draws `lineGroupEl`'s `canvas-display-path` and `canvas-interaction-path` from `edge.bezier` (`from`, `to`, `cp1`, `cp2`, `path`). Wrapping it on the edges' prototype lets the curve be swapped for a straight or elbow line. |
 
 Keep this file small and typed with our own interfaces, so an Obsidian update breaks one module, not the whole plugin. Pin a minimum Obsidian version and run a smoke test on each new release.
 
@@ -197,6 +199,12 @@ A style is resolved for each node through a CSS-like cascade, where later layers
 2. **Depth rules:** `{ depth: 1 }`, or ranges such as `{ depth: [2, null] }`.
 3. **Branch rules:** `{ branchOf: <nodeId> }` applies to that node and its whole subtree. This is how you give one hierarchy its own look.
 4. **Node override:** `node.mindmap.style`.
+
+Decided while building phase 4:
+
+- A branch rule that sets a concrete `color` starts a new branch colour at the node it names. That node takes the colour, and its descendants take it wherever their style says `"branch"`, tinted by their distance from that node. Every other property of a branch rule applies to the whole subtree as written.
+- Colours set by hand with Obsidian's colour picker are kept. Before each change, a tree node or edge whose `color` differs from what baking would write has that colour adopted as the node's own override (`style.color`, `style.fill` or `style.edgeColor`). A colour removed by hand isn't adopted: baking puts it back. Converting a canvas keeps its colours the same way.
+- The theme is written into the file the first time a map is styled, so changing the default theme in settings never restyles existing maps.
 
 **Branch colouring** is a theme option. Each first-level branch takes the next colour from the palette and passes it down, with lighter tints at deeper levels. This is MindNode's signature look and costs nothing to configure.
 

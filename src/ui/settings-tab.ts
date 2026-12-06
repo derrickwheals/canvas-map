@@ -1,3 +1,4 @@
+import { BUILTIN_THEMES } from "../core/style";
 import { PluginSettingTab, Setting, type App } from "obsidian";
 import { ACTIONS, actionInfo, findConflicts, parseBindingList, type ActionInfo, type KeyMode } from "../core/keymap";
 import { layoutNames } from "../core/layout";
@@ -54,6 +55,16 @@ export class MindmapSettingTab extends PluginSettingTab {
 				for (const name of layoutNames()) dropdown.addOption(name, name);
 				dropdown.setValue(settings.defaultLayout).onChange(async (value) => {
 					settings.defaultLayout = value;
+					await save();
+				});
+			});
+		new Setting(containerEl)
+			.setName("Default theme")
+			.setDesc("Theme for new mind maps. Each map keeps its own theme once it has one; change it with \"Change theme\" or the style panel.")
+			.addDropdown((dropdown) => {
+				for (const theme of BUILTIN_THEMES) dropdown.addOption(theme.id, theme.name);
+				dropdown.setValue(settings.defaultTheme).onChange(async (value) => {
+					settings.defaultTheme = value;
 					await save();
 				});
 			});

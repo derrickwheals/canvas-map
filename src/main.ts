@@ -1,4 +1,4 @@
-import { normalizePath, Notice, Platform, Plugin, type TFile } from "obsidian";
+import { normalizePath, Notice, Platform, Plugin, type TFile, type WorkspaceLeaf } from "obsidian";
 import { AutoLayout } from "./adapter/auto-layout";
 import {
 	activeCanvas,
@@ -6,7 +6,10 @@ import {
 	focusNode,
 	interceptScope,
 	isMindmapCanvas,
+	onCanvasChange,
+	onEdgePath,
 	onEditingEnd,
+	onSelectionChange,
 	openCanvases,
 	readData,
 	selectedNode,
@@ -14,6 +17,7 @@ import {
 	type InternalCanvas,
 } from "./adapter/canvas-bridge";
 import { Controller } from "./adapter/controller";
+import { Decorator, reshapeEdge } from "./adapter/dom-decorator";
 import { KeyboardHandler } from "./adapter/keyboard";
 import { Sizer } from "./adapter/measure";
 import { diffCanvas, isEmptyPatch } from "./core/diff";
@@ -21,10 +25,13 @@ import { ACTIONS } from "./core/keymap";
 import { layoutCanvas, type Spacing } from "./core/layout";
 import { buildForest, layoutOf, subtreeIds, type Issue } from "./core/model";
 import { convertToMindmap, newMindmap, normalize, setLayout } from "./core/ops";
+import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
 import type { CanvasData, LayoutMode } from "./core/types";
 import { loadSettings, MIN_NODE_WIDTH, type MindmapSettings } from "./settings";
 import { LayoutPicker } from "./ui/layout-picker";
 import { MindmapSettingTab } from "./ui/settings-tab";
+import { STYLE_PANEL_VIEW, StylePanel } from "./ui/style-panel";
+import { ThemePicker } from "./ui/theme-picker";
 
 /** Issues worth telling the user about when a mind map is opened (proposal sections 2.1 and 7). */
 const NOTICE_KINDS = new Set<Issue["kind"]>(["group", "group-edge", "multiple-parents", "cycle", "parent-of-root", "dangling-edge"]);
@@ -35,9 +42,15 @@ export default class CanvasMindmapPlugin extends Plugin {
 		this.settings.autoFit ? { minWidth: MIN_NODE_WIDTH, maxWidth: this.settings.maxNodeWidth } : null,
 	);
 	private readonly spacing = (): Partial<Spacing> => ({ levelGap: this.settings.levelGap, siblingGap: this.settings.siblingGap });
-	private readonly controller = new Controller({ sizer: this.sizer, spacing: this.spacing });
+	private readonly styleOptions = (): StyleOptions => ({ defaultTheme: this.settings.defaultTheme });
+	private readonly controller = new Controller({ sizer: this.sizer, spacing: this.spacing, style: this.styleOptions });
 	private readonly autoLayout = new AutoLayout({ sizer: this.sizer, spacing: this.spacing });
-	private editingHooked = false;
+	private readonly decorator = new Decorator(this.styleOptions);
+	private canvasHooked = false;
+	private edgesHooked = false;
+	/** The most recently active canvas leaf, so the style panel still knows it while it has focus. */
+	private lastCanvasLeaf: WorkspaceLeaf | null = null;
+	private panelRefresh = 0;
 	/** Files whose issues have been reported this session, so the notice isn't repeated. */
 	private readonly reported = new Set<string>();
 
@@ -69,7 +82,11 @@ export default class CanvasMindmapPlugin extends Plugin {
 				intercepted.add(scope);
 				this.register(interceptScope(scope, keyboard.handle));
 			}
-			this.hookEditingEnd();
+			this.hookPrototypes();
+			const active = this.app.workspace.getMostRecentLeaf();
+			if (active?.view.getViewType() === "canvas") this.lastCanvasLeaf = active;
+			for (const canvas of openCanvases(this.app)) this.decorator.schedule(canvas);
+			this.refreshPanelSoon();
 		};
 		this.app.workspace.onLayoutReady(interceptCanvasViews);
 		this.registerEvent(this.app.workspace.on("layout-change", interceptCanvasViews));
@@ -77,6 +94,12 @@ export default class CanvasMindmapPlugin extends Plugin {
 
 		// Text is measured by what it renders as, so a theme or font change invalidates the cache.
 		this.registerEvent(this.app.workspace.on("css-change", () => this.sizer.clear()));
+
+		this.registerView(STYLE_PANEL_VIEW, (leaf) => new StylePanel(leaf, this.panelHost));
+		this.registerStyleCommands();
+		this.register(() => {
+			for (const canvas of openCanvases(this.app)) this.decorator.undecorate(canvas);
+		});
 
 		this.registerNodeCommands();
 		this.registerLayoutCommands();
@@ -117,17 +140,43 @@ export default class CanvasMindmapPlugin extends Plugin {
 		}
 	}
 
-	/** The node prototype is only reachable from a live node, so hook it once a canvas has one. */
-	private hookEditingEnd(): void {
-		if (this.editingHooked) return;
+	/**
+	 * The canvas, node and edge prototypes are only reachable from live objects, so each is hooked
+	 * once a canvas has one: editing ending (auto-fit), any change (decorate), selection (style
+	 * panel) and edge paths (straight and elbow branch lines).
+	 */
+	private hookPrototypes(): void {
 		for (const canvas of openCanvases(this.app)) {
-			const sample = canvas.nodes.values().next().value;
-			if (!sample) continue;
-			this.register(onEditingEnd(sample, this.autoLayout.onEditingEnd));
-			this.editingHooked = true;
-			return;
+			if (!this.canvasHooked) {
+				this.canvasHooked = true;
+				this.register(
+					onCanvasChange(canvas, (c) => {
+						// The first node or edge may have only just been created.
+						if (!this.editingHooked || !this.edgesHooked) this.hookPrototypes();
+						this.decorator.schedule(c);
+						this.refreshPanelSoon();
+					}),
+				);
+				this.register(onSelectionChange(canvas, () => this.refreshPanelSoon()));
+			}
+			if (!this.editingHooked) {
+				const sample = canvas.nodes.values().next().value;
+				if (sample) {
+					this.register(onEditingEnd(sample, this.autoLayout.onEditingEnd));
+					this.editingHooked = true;
+				}
+			}
+			if (!this.edgesHooked) {
+				const sample = canvas.edges.values().next().value;
+				if (sample) {
+					this.register(onEdgePath(sample, reshapeEdge));
+					this.edgesHooked = true;
+				}
+			}
 		}
 	}
+
+	private editingHooked = false;
 
 	/** The active mind-map canvas, if it can be edited. */
 	private editableMindmap(): InternalCanvas | null {
@@ -136,13 +185,17 @@ export default class CanvasMindmapPlugin extends Plugin {
 	}
 
 	/**
-	 * Change the canvas with a pure function, then lay out the given trees (all by default), as one
-	 * undo step. Returns false if nothing changed.
+	 * Change the canvas with a pure function, then style it and lay out the given trees (all by
+	 * default), as one undo step. Colours set by hand are kept first (`adoptColors`). Returns false
+	 * if nothing changed.
 	 */
 	private change(canvas: InternalCanvas, edit: (data: CanvasData) => CanvasData, roots?: string[]): boolean {
 		settleHistory(canvas);
 		const data = readData(canvas);
-		const changed = edit(data);
+		const options = this.styleOptions();
+		const changed = restyle(edit(adoptColors(data, options)), options);
+		// Styles change how big text renders, so decorate before measuring.
+		this.decorator.decorate(canvas, changed);
 		const forest = buildForest(changed);
 		const trees = roots ?? forest.roots;
 		const ids = trees.flatMap((r) => (forest.nodes.has(r) ? subtreeIds(forest, r) : []));
@@ -199,6 +252,59 @@ export default class CanvasMindmapPlugin extends Plugin {
 		});
 	}
 
+	private themes(): readonly Theme[] {
+		return BUILTIN_THEMES;
+	}
+
+	private readonly panelHost = {
+		canvas: (): InternalCanvas | null => {
+			const view = this.lastCanvasLeaf?.view as { canvas?: InternalCanvas } | undefined;
+			const canvas = view?.canvas ?? activeCanvas(this.app);
+			return canvas && !canvas.readonly && isMindmapCanvas(canvas) ? canvas : null;
+		},
+		themes: () => this.themes(),
+		styleOptions: () => this.styleOptions(),
+		change: (canvas: InternalCanvas, edit: (data: CanvasData) => CanvasData) => void this.change(canvas, edit),
+	};
+
+	/** Refresh open style panels on the next frame (selection and data change in bursts). */
+	private refreshPanelSoon(): void {
+		if (this.panelRefresh) return;
+		this.panelRefresh = window.requestAnimationFrame(() => {
+			this.panelRefresh = 0;
+			for (const leaf of this.app.workspace.getLeavesOfType(STYLE_PANEL_VIEW)) (leaf.view as StylePanel).refresh();
+		});
+	}
+
+	private registerStyleCommands(): void {
+		this.addCommand({
+			id: "change-theme",
+			name: "Change theme of this mind map",
+			checkCallback: (checking) => {
+				const canvas = this.editableMindmap();
+				if (!canvas) return false;
+				if (!checking) {
+					const current = themeOf(readData(canvas), this.styleOptions()).id;
+					new ThemePicker(this.app, this.themes(), current, (theme) => this.change(canvas, (d) => setTheme(d, theme.id))).open();
+				}
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "open-style-panel",
+			name: "Open style panel",
+			callback: () => void this.openStylePanel(),
+		});
+	}
+
+	private async openStylePanel(): Promise<void> {
+		const existing = this.app.workspace.getLeavesOfType(STYLE_PANEL_VIEW)[0];
+		const leaf = existing ?? this.app.workspace.getRightLeaf(false);
+		if (!leaf) return;
+		if (!existing) await leaf.setViewState({ type: STYLE_PANEL_VIEW, active: true });
+		await this.app.workspace.revealLeaf(leaf);
+	}
+
 	private async createMindmap(): Promise<void> {
 		const active = this.app.workspace.getActiveFile();
 		const folder = this.app.fileManager.getNewFileParent(active?.path ?? "");
@@ -206,7 +312,9 @@ export default class CanvasMindmapPlugin extends Plugin {
 		let path = normalizePath(`${base}Mind map.canvas`);
 		for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base}Mind map ${i}.canvas`);
 
-		const { data, focus } = newMindmap({ layout: this.settings.defaultLayout });
+		const created = newMindmap({ layout: this.settings.defaultLayout });
+		const data = restyle(setTheme(created.data, this.settings.defaultTheme), this.styleOptions());
+		const focus = created.focus;
 		const file = await this.app.vault.create(path, JSON.stringify(data, null, "\t"));
 		const leaf = this.app.workspace.getLeaf(false);
 		await leaf.openFile(file, { active: true });
@@ -226,7 +334,8 @@ export default class CanvasMindmapPlugin extends Plugin {
 	}
 
 	private convert(canvas: InternalCanvas): void {
-		const result = convertToMindmap(readData(canvas), { layout: this.settings.defaultLayout });
+		const plain = readData(canvas);
+		const result = convertToMindmap(plain, { layout: this.settings.defaultLayout });
 		if (!result.ok) {
 			const shown = result.issues.slice(0, 3).map((i) => `• ${i.message}`);
 			const more = result.issues.length > 3 ? [`…and ${result.issues.length - 3} more.`] : [];
@@ -234,7 +343,10 @@ export default class CanvasMindmapPlugin extends Plugin {
 			return;
 		}
 		// Converted and laid out once, as one undo step.
-		this.change(canvas, () => result.data);
+		// The canvas's own colours are kept as overrides: adopt them against the converted tree.
+		const options = this.styleOptions();
+		const themed = setTheme(result.data, themeOf(result.data, options).id);
+		this.change(canvas, () => adoptColors(themed, options));
 		new Notice("Converted to a mind map.");
 	}
 

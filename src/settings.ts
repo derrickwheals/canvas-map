@@ -1,5 +1,6 @@
 import { withDefaults, type Bindings } from "./core/keymap";
 import { DEFAULTS } from "./core/ops";
+import { DEFAULT_THEME } from "./core/style";
 import { DEFAULT_LAYOUT, type LayoutMode } from "./core/types";
 
 export interface MindmapSettings {
@@ -10,6 +11,8 @@ export interface MindmapSettings {
 	levelGap: number;
 	/** Gap between neighbouring branches, in canvas units. A canvas can override it. */
 	siblingGap: number;
+	/** Theme for new mind maps (and for converted canvases). */
+	defaultTheme: string;
 	/** Fit text nodes to their text. */
 	autoFit: boolean;
 	/** The widest a text node grows before its text wraps. */
@@ -22,6 +25,7 @@ export const DEFAULT_SETTINGS: Omit<MindmapSettings, "bindings"> = {
 	defaultLayout: DEFAULT_LAYOUT,
 	levelGap: DEFAULTS.levelGap,
 	siblingGap: DEFAULTS.siblingGap,
+	defaultTheme: DEFAULT_THEME,
 	autoFit: true,
 	maxNodeWidth: 360,
 };
@@ -39,6 +43,7 @@ export function loadSettings(stored: unknown): MindmapSettings {
 		defaultLayout: typeof raw.defaultLayout === "string" && raw.defaultLayout !== "" ? raw.defaultLayout : d.defaultLayout,
 		levelGap: number(raw.levelGap, d.levelGap, 0, 1000),
 		siblingGap: number(raw.siblingGap, d.siblingGap, 0, 1000),
+		defaultTheme: typeof raw.defaultTheme === "string" && raw.defaultTheme !== "" ? raw.defaultTheme : d.defaultTheme,
 		autoFit: typeof raw.autoFit === "boolean" ? raw.autoFit : d.autoFit,
 		maxNodeWidth: number(raw.maxNodeWidth, d.maxNodeWidth, MIN_NODE_WIDTH, 2000),
 	};

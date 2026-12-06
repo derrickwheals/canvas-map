@@ -19,11 +19,13 @@ import {
 	type InternalCanvas,
 	type InternalNode,
 } from "./canvas-bridge";
+import type { StyleOptions } from "../core/style";
 import type { Sizer } from "./measure";
 
 export interface ControllerOptions {
 	sizer: Sizer;
 	spacing: () => Partial<Spacing>;
+	style: () => StyleOptions;
 }
 
 export class Controller {
@@ -64,11 +66,10 @@ export class Controller {
 		// Selection may have come from a click: remember it, so the way back down leads here.
 		rememberVisit(memory, buildForest(data), node.id);
 
-
 		const forest = buildForest(data);
 		const root = forest.nodes.get(node.id)?.root;
 		const sizes = root === undefined ? undefined : this.options.sizer.sizes(canvas, subtreeIds(forest, root));
-		const outcome = runAction(action, data, node.id, { memory, sizes, spacing: this.options.spacing() });
+		const outcome = runAction(action, data, node.id, { memory, sizes, spacing: this.options.spacing(), style: this.options.style() });
 		if (!outcome) return false;
 		// Record committed text (or any other pending change) as its own undo step first.
 		// This changes only the history, not the data, so `data` is still current.

@@ -101,6 +101,25 @@ Observed while building layout and auto-fit, in the running app.
 - Straight after `blur()`, the rendered text can still show the old text. It catches up by the next animation frame. The re-fit waits two frames.
 - To join that re-fit to the latest undo step: if `history.data[current]` already equals the canvas's data, apply the patch, call `requestSave()`, then `requestPushHistory.cancel()`, and replace `history.data[current]` with `getData()`. If changes are still waiting to be recorded (typed less than 250 ms ago), record them and the re-fit as one new step instead. Either way one Cmd+Z reverses the edit and its re-fit, which the e2e run checks.
 
+## Found in phase 4 (Obsidian 1.16.0)
+
+Observed while building styling, in the running app.
+
+### Rendering a node and an edge
+
+- A node element is `.canvas-node` > `.canvas-node-container` > `.canvas-node-content`. A coloured node gets `is-themed` and `mod-canvas-color-N` (or an inline `--canvas-color` for hex). The container has a 1px border, but the visible coloured outline is an inset `box-shadow` in the canvas colour, so restyling the border means turning that shadow off (except on a selected or focused node, where it is the selection ring).
+- An edge has `lineGroupEl` (an SVG `g` holding `path.canvas-interaction-path` and `path.canvas-display-path`) and `lineEndGroupEl` for its arrow ends. `render()` toggles `is-themed` on both from the edge's colour, then `updatePath()` writes the same `d` to both paths: a stub from each node to the curve, then `edge.bezier.path` between them.
+- Nodes and edges render lazily: straight after a canvas is opened, a node element can be an empty `div` until the canvas has drawn a frame.
+
+### Knowing when to re-decorate
+
+- `requestSave()` is on the shared canvas prototype (not per instance), and runs after every change, the plugin's own included. Undo and redo don't call it: `undo()` calls `applyHistory(entry)`, which runs `importData(entry, true)`, sets `this.data = entry` and calls `view.requestSave()`. The plugin wraps both.
+- `updateSelection(fn)` is the funnel for every selection change (`select`, `selectOnly`, `deselectAll` and the rest).
+
+### Undo and the top-level `mindmap` key
+
+- After a step is recorded, and after an undo, `canvas.data` is the very object stored in `history.data`. Changing `canvas.data.mindmap` in place therefore rewrote the step that undo goes back to: style rules survived their own undo while the node colours reverted. Phases 2 and 3 had the same latent bug, unseen because the layout picker was the only top-level change and it was never followed by a second one before an undo. The bridge now replaces `canvas.data` with a new object.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.

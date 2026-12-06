@@ -232,6 +232,124 @@ if (!lay.ok) {
 	);
 }
 
+// Phase 4: styling. Level and branch rules, set through the style panel, show in Obsidian; colours
+// are baked into the file for a plain JSON Canvas viewer.
+const styleScenario = `(async () => {
+	const { key, type, state, sleep, editorReady, boxes, canvas } = mmE2E;
+	await mmE2E.begin();
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	const settle = async () => { await frame(); await sleep(80); };
+	const select = (text) => { const c = canvas(); const id = boxes()[text].id; c.selectOnly(c.nodes.get(id)); c.wrapperEl.focus(); };
+	const nodeEl = (text) => canvas().nodes.get(boxes()[text].id).nodeEl;
+	const look = (text) => {
+		const el = nodeEl(text);
+		const rendered = el.querySelector(".markdown-rendered");
+		const box = el.querySelector(".canvas-node-container");
+		return {
+			depth: el.dataset.mmDepth, role: el.dataset.mmRole, branch: el.dataset.mmBranch, shape: el.dataset.mmShape,
+			fontSize: getComputedStyle(rendered).fontSize, border: getComputedStyle(box).borderTopColor,
+			radius: getComputedStyle(box).borderTopLeftRadius, bottom: getComputedStyle(box).borderBottomColor,
+		};
+	};
+	const edgeInto = (text) => {
+		const c = canvas(); const id = boxes()[text].id;
+		const e = [...c.edges.values()].find((e) => e.to.node.id === id);
+		return { depth: e.lineGroupEl.dataset.mmDepth, stroke: getComputedStyle(e.path.display).stroke, width: getComputedStyle(e.path.display).strokeWidth };
+	};
+	const panel = () => app.workspace.getLeavesOfType("canvas-mindmap-style")[0]?.view.contentEl;
+	const field = (name, selector) => [...panel().querySelectorAll(".setting-item")].find((s) => s.querySelector(".setting-item-name")?.textContent === name)?.querySelector(selector);
+	const pick = (el, value) => { el.value = value; el.dispatchEvent(new Event("change")); };
+	try {
+		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+		const file = state().file;
+		await type("Trip");
+		await key("Tab"); await type("Food");
+		await key("Tab"); await type("Ramen");
+		await key("Enter"); await type("Sushi");
+		await key("Escape"); await settle();
+		select("Trip"); await key("Tab"); await type("Places");
+		await key("Tab"); await type("Kyoto");
+		await key("Escape"); await settle();
+		select("Trip"); await key("Tab"); await type("Budget");
+		await key("Escape"); await settle(); await settle();
+		const initial = { Trip: look("Trip"), Food: look("Food"), Ramen: look("Ramen"), Places: look("Places"), Kyoto: look("Kyoto"), edgeFood: edgeInto("Food"), edgeRamen: edgeInto("Ramen") };
+		const baked = canvas().getData();
+
+		// A level rule through the style panel: level 2 font size.
+		const canvasLeaf = app.workspace.getMostRecentLeaf();
+		app.commands.executeCommandById("canvas-mindmap:open-style-panel");
+		await sleep(300);
+		app.workspace.setActiveLeaf(canvasLeaf, { focus: true });
+		select("Ramen"); await settle();
+		pick(field("Apply to", "select"), "level"); await settle();
+		pick(field("Font size", "input"), "26"); await settle(); await settle();
+		const level = { Ramen: look("Ramen"), Sushi: look("Sushi"), Kyoto: look("Kyoto"), Food: look("Food"), rules: state().top?.styleRules, ramenBox: boxes()["Ramen"] };
+
+		// A branch rule: Places and everything below it get their own colour.
+		select("Places"); await settle();
+		pick(field("Apply to", "select"), "branch"); await settle();
+		pick(field("Colour", "input[type=color]"), "#123456"); await settle(); await settle();
+		const branch = { Places: look("Places"), Kyoto: look("Kyoto"), Food: look("Food"), data: canvas().getData() };
+		await key("z", ["meta"]); await sleep(300); await settle();
+		const undone = { Places: look("Places"), rules: state().top?.styleRules };
+
+		// Change the theme through the command's picker.
+		app.commands.executeCommandById("canvas-mindmap:change-theme");
+		await sleep(150); await type("high"); await sleep(100); await key("Enter"); await settle(); await settle();
+		const theme = { top: state().top, Trip: look("Trip"), Food: look("Food"), data: canvas().getData() };
+		await key("z", ["meta"]); await sleep(300); await settle();
+		const themeUndone = state().top?.theme;
+
+		// Elbow branch lines for one branch, through the panel, and back with one undo.
+		const pathOf = (text) => { const c = canvas(); const id = boxes()[text].id; return [...c.edges.values()].find((e) => e.to.node.id === id).path.display.getAttribute("d"); };
+		select("Food"); await settle();
+		pick(field("Apply to", "select"), "branch"); await settle();
+		pick(field("Branch line", "select"), "elbow"); await settle();
+		const elbow = { ramen: pathOf("Ramen"), kyoto: pathOf("Kyoto") };
+		select("Food"); await key("z", ["meta"]); await sleep(300); await settle();
+		elbow.undone = pathOf("Ramen");
+
+		for (const leaf of app.workspace.getLeavesOfType("canvas-mindmap-style")) leaf.detach();
+		await sleep(2500);
+		return JSON.stringify({ ok: true, file, initial, baked, level, branch, undone, theme, themeUndone, elbow });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		await mmE2E.end();
+	}
+})()`;
+const sty = JSON.parse(evalInApp(styleScenario, 120000));
+if (!sty.ok) {
+	console.error(sty.error);
+	cleanUp();
+	process.exit(1);
+}
+{
+	const i = sty.initial;
+	const color = (data, text) => data.nodes.find((n) => n.text === text)?.color;
+	const edgeColor = (data, text) => {
+		const id = data.nodes.find((n) => n.text === text)?.id;
+		return data.edges.find((e) => e.toNode === id)?.color;
+	};
+	const onDisk = JSON.parse(readFileSync(join(vaultDir, sty.file), "utf8"));
+	checks.push(
+		["style: nodes are tagged with depth, role and branch", i.Trip.depth === "0" && i.Trip.role === "root" && i.Food.role === "main" && i.Ramen.role === "leaf" && i.Ramen.branch === i.Food.branch && i.Food.branch !== i.Places.branch && !!i.Food.branch, i],
+		["style: the theme sizes text by level", parseFloat(i.Trip.fontSize) > parseFloat(i.Food.fontSize) && parseFloat(i.Food.fontSize) > parseFloat(i.Ramen.fontSize), i],
+		["style: each first-level branch has its own colour", i.Food.border !== i.Places.border && i.Trip.radius !== i.Food.radius, i],
+		["style: branch lines are coloured and thicker near the root", i.edgeFood.stroke !== i.edgeRamen.stroke && parseFloat(i.edgeFood.width) > parseFloat(i.edgeRamen.width), { food: i.edgeFood, ramen: i.edgeRamen }],
+		["style: a leaf is underlined", i.Ramen.shape === "underline" && i.Ramen.radius === "0px", i.Ramen],
+		["panel: a level rule restyles every node at that level", sty.level.Ramen.fontSize === "26px" && sty.level.Sushi.fontSize === "26px" && sty.level.Kyoto.fontSize === "26px" && sty.level.Food.fontSize !== "26px" && JSON.stringify(sty.level.rules) === JSON.stringify([{ match: { depth: 2 }, style: { fontSize: 26 } }]), sty.level],
+		["panel: a bigger font refits the node", sty.level.ramenBox.height > 30, sty.level.ramenBox],
+		["panel: a branch rule colours that branch only", sty.branch.Places.border === "rgb(18, 52, 86)" && sty.branch.Kyoto.border !== i.Kyoto.border && sty.branch.Food.border === i.Food.border && color(sty.branch.data, "Places") === "#123456", sty.branch],
+		["panel: one Cmd+Z undoes a style change", sty.undone.Places.border === i.Places.border && sty.undone.rules?.length === 1, sty.undone],
+		["Change theme: the picker switches the theme and rebakes", sty.theme.top?.theme === "high-contrast" && color(sty.theme.data, "Food") === "#000000" && sty.theme.Trip.radius === "0px" && sty.themeUndone === "classic", sty.theme],
+		["panel: elbow branch lines for one branch, undone with one Cmd+Z", !sty.elbow.ramen.includes(" C") && sty.elbow.kyoto.includes(" C") && sty.elbow.undone.includes(" C"), sty.elbow],
+		["baked: first-level colours are presets in the file", ["Food", "Places", "Budget"].every((t) => /^[1-6]$/.test(color(onDisk, t) ?? "")) && new Set(["Food", "Places", "Budget"].map((t) => color(onDisk, t))).size === 3, onDisk.nodes],
+		["baked: deeper nodes and tree edges carry their branch colour", !!color(onDisk, "Ramen") && color(onDisk, "Ramen") === color(onDisk, "Sushi") && edgeColor(onDisk, "Food") === color(onDisk, "Food") && onDisk.mindmap?.theme === "classic", onDisk],
+	);
+}
+
 // An ordinary canvas is left alone until it is converted.
 const plain = {
 	nodes: [

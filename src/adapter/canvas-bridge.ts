@@ -36,8 +36,21 @@ export interface InternalNode {
 	setIsEditing(editing: boolean): void;
 }
 
+export interface Point2 {
+	x: number;
+	y: number;
+}
+
 export interface InternalEdge {
 	id: string;
+	canvas?: InternalCanvas;
+	/** The SVG group holding the edge's paths, and the one holding its arrow ends. */
+	lineGroupEl?: SVGGElement;
+	lineEndGroupEl?: SVGGElement;
+	path?: { display: SVGPathElement; interaction: SVGPathElement };
+	/** The curve last drawn: from and to are the ends of the curve itself, inside the end stubs. */
+	bezier?: { from: Point2; to: Point2; cp1: Point2; cp2: Point2; path: string };
+	updatePath(): void;
 }
 
 interface Debounced {
@@ -174,9 +187,11 @@ function applyChanges(canvas: InternalCanvas, patch: CanvasPatch): void {
 	// importData upserts by id and, with clear = false, leaves everything else alone.
 	if (nodes.length > 0 || edges.length > 0) canvas.importData({ nodes, edges }, false);
 	if (patch.mindmap) {
-		// requestSave rebuilds canvas.data from `{ ...canvas.data, nodes, edges }`.
-		if (patch.mindmap.value === undefined) delete canvas.data.mindmap;
-		else canvas.data.mindmap = structuredClone(patch.mindmap.value);
+		// requestSave rebuilds canvas.data from `{ ...canvas.data, nodes, edges }`. Replace the object
+		// rather than change it: after a step is recorded (or undone), canvas.data *is* that history
+		// entry, and changing it in place would rewrite the step that undo goes back to.
+		const { mindmap: _old, ...rest } = canvas.data;
+		canvas.data = patch.mindmap.value === undefined ? (rest as CanvasData) : { ...rest, mindmap: structuredClone(patch.mindmap.value) } as CanvasData;
 	}
 	// A resize through importData doesn't tell the text renderer, which then keeps the heights it
 	// worked out for the old width, so the text overflows and scrolls. Tell it, as Obsidian's own
@@ -280,4 +295,53 @@ export function interceptScope(scope: Scope, handle: (event: KeyboardEvent) => b
 		}
 	}
 	return () => scope.unregister(handler);
+}
+
+/**
+ * Wrap a method on the prototype shared by every instance of `sample`'s class, so `after` runs
+ * after each call. Returns a function that restores the original.
+ */
+function wrapPrototype<T extends object>(sample: T, method: string, after: (self: T) => void): () => void {
+	let proto = Object.getPrototypeOf(sample) as object | null;
+	while (proto && !Object.prototype.hasOwnProperty.call(proto, method)) proto = Object.getPrototypeOf(proto) as object | null;
+	if (!proto) return () => undefined;
+	const owner = proto as Record<string, (this: T, ...args: unknown[]) => unknown>;
+	const original = owner[method] as (this: T, ...args: unknown[]) => unknown;
+	const wrapped = function (this: T, ...args: unknown[]) {
+		const result = original.apply(this, args);
+		try {
+			after(this);
+		} catch (e) {
+			console.error(`canvas-mindmap: after ${method}`, e);
+		}
+		return result;
+	};
+	owner[method] = wrapped;
+	return () => {
+		if (owner[method] === wrapped) owner[method] = original;
+	};
+}
+
+/**
+ * Call `onChange` whenever a canvas changes: it asks to be saved after any change (the plugin's
+ * own, a drag, typing), and undo and redo go through `applyHistory`, which saves through the view
+ * instead. Wraps both on the prototype shared by every canvas.
+ */
+export function onCanvasChange(sample: InternalCanvas, onChange: (canvas: InternalCanvas) => void): () => void {
+	const unwrapSave = wrapPrototype(sample, "requestSave", onChange);
+	const unwrapHistory = wrapPrototype(sample, "applyHistory", onChange);
+	return () => {
+		unwrapHistory();
+		unwrapSave();
+	};
+}
+
+/** Call `after` each time any edge redraws its path (`updatePath`, on the edges' shared prototype). */
+export function onEdgePath(sample: InternalEdge, after: (edge: InternalEdge) => void): () => void {
+	return wrapPrototype(sample, "updatePath", after);
+}
+
+/** Call `after` whenever a canvas's selection changes (`updateSelection`, on the canvases' shared prototype). */
+export function onSelectionChange(sample: InternalCanvas, after: (canvas: InternalCanvas) => void): () => void {
+	return wrapPrototype(sample, "updateSelection", after);
 }
