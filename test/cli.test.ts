@@ -155,6 +155,15 @@ describe("validate", () => {
 		expect(result.stdout).toContain(message);
 	});
 
+	it("treats an inherited property name in a colour as no colour, without throwing", () => {
+		for (const name of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+			const result = report((d) => (byText(d, "B").color = name));
+			expect(result.exitCode).toBe(1);
+			expect(result.stderr).toBe("");
+			expect(result.stdout).toContain("1 node or edge lacks the theme's colour");
+		}
+	});
+
 	it("accepts a colour set by hand, a pinned node and a relation", () => {
 		expect(report((d) => (byText(d, "B").color = "#123456")).exitCode).toBe(0);
 		expect(report((d) => Object.assign(byText(d, "C"), { x: 900, mindmap: { ...byText(d, "C").mindmap, pinned: true } })).exitCode).toBe(0);
@@ -301,6 +310,21 @@ describe("relayout", () => {
 		const data = made(TRIP);
 		byText(data, "Kyoto").width = 999;
 		expect(byText(relayout(data).data!, "Kyoto").width).toBeLessThan(200);
+	});
+
+	it("replaces an inherited property name in a colour with the theme's colour", () => {
+		for (const name of ["toString", "constructor", "__proto__", "hasOwnProperty"]) {
+			const data = base();
+			const theirs = byText(data, "Kyoto").color;
+			const edited = structuredClone(data);
+			byText(edited, "Kyoto").color = name;
+			const result = relayout(edited);
+			expect(result.exitCode).toBe(0);
+			const out = result.data!;
+			expect(byText(out, "Kyoto").color).toBe(theirs);
+			expect(byText(out, "Kyoto").mindmap?.style).toBeUndefined();
+			expect(validate(out).exitCode).toBe(0);
+		}
 	});
 
 	it("repairs what validate reports", () => {

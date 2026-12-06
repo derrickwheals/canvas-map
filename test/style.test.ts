@@ -6,6 +6,8 @@ import {
 	bakeColors,
 	BUILTIN_THEMES,
 	canvasColor,
+	cssColor,
+	isColor,
 	mix,
 	ownStyle,
 	PRESETS,
@@ -63,6 +65,23 @@ describe("colours", () => {
 		expect(canvasColor("#123456")).toBe("#123456");
 		expect(canvasColor("#ABC")).toBe("#aabbcc");
 		expect(canvasColor("red")).toBeUndefined();
+	});
+
+	// PRESETS is a plain object: names it inherits must not count as presets.
+	const inherited = ["constructor", "toString", "valueOf", "hasOwnProperty", "__proto__", "isPrototypeOf"];
+
+	it.each(inherited)("doesn't take %s for a preset", (name) => {
+		expect(isColor(name)).toBe(false);
+		expect(canvasColor(name)).toBeUndefined();
+		expect(cssColor(name)).toBe(name);
+		expect(sanitizeStyle({ color: name, fill: name })).toEqual({});
+	});
+
+	it("gives CSS a preset's hex and leaves other colours alone", () => {
+		expect(cssColor("4")).toBe(PRESETS["4"]);
+		expect(cssColor("1")).toBe("#e93147");
+		expect(cssColor("#123456")).toBe("#123456");
+		expect(cssColor("7")).toBe("7");
 	});
 
 	it("mixes towards another colour", () => {

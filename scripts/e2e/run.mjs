@@ -16,7 +16,6 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const vaultDir = join(here, "../../test-vault");
 
 function evalInApp(code, timeout = 60000) {
 	const out = execFileSync("obsidian", ["vault=test-vault", "eval", `code=${code}`], { encoding: "utf8", timeout });
@@ -24,6 +23,9 @@ function evalInApp(code, timeout = 60000) {
 	if (value.startsWith("Error")) throw new Error(value);
 	return value;
 }
+
+// The vault open in Obsidian, which is not this checkout's test-vault when run from a git worktree.
+const vaultDir = evalInApp("app.vault.adapter.basePath");
 
 execFileSync("obsidian", ["vault=test-vault", "plugin:reload", "id=canvas-map"], { encoding: "utf8", timeout: 30000 });
 evalInApp(readFileSync(join(here, "driver.js"), "utf8"));
@@ -640,6 +642,72 @@ if (!sty.ok) {
 		["baked: deeper nodes and tree edges carry their branch colour", !!color(onDisk, "Ramen") && color(onDisk, "Ramen") === color(onDisk, "Sushi") && edgeColor(onDisk, "Food") === color(onDisk, "Food") && onDisk.mindmap?.theme === "classic", onDisk],
 	);
 }
+
+// A preset colour ("1" to "6") picked with Obsidian's own colour menu is adopted as the node's style
+// by the next action. It must reach the page as a real colour: a bare "4" in a CSS variable is not
+// one, and the border fell back to the text colour and the fill to nothing. The file keeps the preset.
+const presetScenario = `(async () => {
+	const { key, type, editorReady, boxes, canvas, sleep, state } = mmE2E;
+	await mmE2E.begin();
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	const settle = async () => { await frame(); await sleep(80); };
+	const node = (text) => canvas().nodes.get(boxes()[text].id);
+	const select = (text) => { const c = canvas(); c.selectOnly(node(text)); c.wrapperEl.focus(); };
+	const pickPreset = async (text, n) => {
+		select(text); await settle();
+		canvas().menu.menuEl.querySelector("button:has(.lucide-palette)").click(); await sleep(200);
+		document.querySelector(".canvas-color-picker-item.mod-canvas-color-" + n).click(); await sleep(200);
+		canvas().deselectAll(); await settle();
+		app.commands.executeCommandById("canvas-map:layout-canvas"); await settle(); await settle();
+	};
+	const look = (text) => {
+		const el = node(text).nodeEl;
+		const box = el.querySelector(".canvas-node-container");
+		return {
+			color: node(text).color, stroke: el.style.getPropertyValue("--mm-stroke"), fillVar: el.style.getPropertyValue("--mm-fill"),
+			border: getComputedStyle(box).borderTopColor, background: getComputedStyle(el.querySelector(".canvas-node-content")).backgroundColor,
+		};
+	};
+	const settings = app.plugins.plugins["canvas-map"].settings;
+	const savedTheme = settings.defaultTheme;
+	settings.defaultTheme = "classic";
+	try {
+		app.commands.executeCommandById("canvas-map:new-mindmap");
+		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+		const file = state().file;
+		await type("Trip");
+		await key("Tab"); await type("Food");
+		await key("Escape"); await settle();
+		select("Trip"); await key("Tab"); await type("Places");
+		await key("Escape"); await settle();
+		// classic: a main node is outlined in its colour.
+		await pickPreset("Places", 4);
+		const stroke = look("Places");
+		// dark-ink: a main node is filled with its colour.
+		app.commands.executeCommandById("canvas-map:change-theme");
+		await sleep(150); await type("dark-ink"); await sleep(100); await key("Enter"); await settle(); await settle();
+		await pickPreset("Food", 6);
+		const fill = look("Food");
+		const data = canvas().getData();
+		const style = (text) => data.nodes.find((n) => n.text === text)?.mindmap?.style;
+		return JSON.stringify({ ok: true, file, stroke, fill, theme: state().top?.theme, styles: { Places: style("Places"), Food: style("Food") } });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		settings.defaultTheme = savedTheme;
+		await mmE2E.end();
+	}
+})()`;
+const pre = JSON.parse(evalInApp(presetScenario, 60000));
+if (!pre.ok) {
+	console.error(pre.error);
+	cleanUp();
+	process.exit(1);
+}
+checks.push(
+	["preset colour: a node outlined with preset 4 shows it as its border", pre.stroke.color === "4" && pre.stroke.stroke === "#08b94e" && pre.stroke.border === "rgb(8, 185, 78)" && pre.styles.Places?.color === "4", pre.stroke],
+	["preset colour: a node filled with preset 6 shows it as its fill", pre.theme === "dark-ink" && pre.fill.color === "6" && pre.fill.fillVar === "#7852ee" && pre.fill.background === "rgb(120, 82, 238)" && pre.styles.Food?.fill === "6", pre.fill],
+);
 
 // Maps written by the command-line tool: their sizes are estimates, which the plugin replaces with
 // measurements when it loads the canvas, whether on opening it or because the tool changed it.

@@ -147,6 +147,14 @@ Observed in the running app while building the re-fit of maps written by the com
 - Horizontally, the text has 16 px of padding on each side and a 15 px gutter kept for a scrollbar.
 - A long word breaks only after `-` and `?`, and otherwise wherever the line ends (`overflow-wrap: break-word`), not after `/`.
 
+## Found while fixing preset colours (Obsidian 1.16.0)
+
+Observed in the running app.
+
+- The node colour menu (the palette button, `button:has(.lucide-palette)`, in `canvas.menu.menuEl`, labelled "Set colour") opens swatches `.canvas-color-picker-item.mod-canvas-color-1` to `-6` and a custom one. Picking a swatch sets `node.color` and the saved `color` to the bare preset, `"1"` to `"6"`.
+- `--canvas-color-1` to `-6` on `body` are hex in the light theme (`#e93147`, `#ec7500`, `#e0ac00`, `#08b94e`, `#00bfbc`, `#7852ee`), the same as `PRESETS` in `src/core/style/color.ts`. The dark theme wasn't checked.
+- A preset passed straight into a CSS variable (`--mm-stroke: 4`) is not a colour: the border fell back to the text colour (`rgb(34, 34, 34)`) and `background: var(--mm-fill)` to transparent. The decorator now writes presets as hex.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.

@@ -25,8 +25,13 @@ export const PRESETS: Readonly<Record<string, string>> = {
 /** How far (Euclidean, in RGB units) a colour may be from a preset and still be written as one. */
 export const PRESET_TOLERANCE = 48;
 
+/** Whether `value` is one of the preset names. Own keys only: `"toString"` and the like are not presets. */
+export function isPreset(value: string): boolean {
+	return Object.hasOwn(PRESETS, value);
+}
+
 export function parseColor(value: string): Rgb | null {
-	if (value in PRESETS) return parseColor(PRESETS[value] as string);
+	if (isPreset(value)) return parseColor(PRESETS[value] as string);
 	const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value.trim());
 	if (!m) return null;
 	let hex = m[1] as string;
@@ -42,6 +47,14 @@ export function isColor(value: unknown): value is string {
 export function toHex({ r, g, b }: Rgb): string {
 	const part = (v: number) => Math.round(Math.min(255, Math.max(0, v))).toString(16).padStart(2, "0");
 	return `#${part(r)}${part(g)}${part(b)}`;
+}
+
+/**
+ * A colour as CSS can use it: a preset becomes its hex value (a bare "4" is not a CSS colour), and
+ * anything else is returned as it is. For CSS variables only; the file keeps presets as presets.
+ */
+export function cssColor(value: string): string {
+	return isPreset(value) ? (PRESETS[value] as string) : value;
 }
 
 /** Mix `color` towards `towards` by `amount` (0: unchanged, 1: `towards`). Returns hex. */
@@ -62,7 +75,7 @@ function distance(a: Rgb, b: Rgb): number {
  * `PRESET_TOLERANCE`, otherwise lowercase hex. Presets stay presets. Unparseable input: undefined.
  */
 export function canvasColor(value: string): string | undefined {
-	if (value in PRESETS) return value;
+	if (isPreset(value)) return value;
 	const rgb = parseColor(value);
 	if (!rgb) return undefined;
 	let best: string | undefined;

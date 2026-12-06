@@ -13,22 +13,22 @@
  */
 
 import { buildForest, foldedCounts, type TreeNode } from "../core/model";
-import { resolveStyles, textMetrics, type NodeStyleInfo, type StyleOptions } from "../core/style";
+import { cssColor, resolveStyles, textMetrics, type NodeStyleInfo, type StyleOptions } from "../core/style";
 import type { ResolvedStyle } from "../core/style/types";
 import type { CanvasData } from "../core/types";
 import { isMindmapCanvas, readData, type InternalCanvas, type InternalEdge } from "./canvas-bridge";
 
 const NODE_VARS: [keyof ResolvedStyle, string, (v: never) => string][] = [
-	["fill", "--mm-fill", String],
-	["color", "--mm-stroke", String],
-	["textColor", "--mm-text", String],
+	["fill", "--mm-fill", cssColor],
+	["color", "--mm-stroke", cssColor],
+	["textColor", "--mm-text", cssColor],
 	["fontSize", "--mm-font-size", (v: number) => `${v}px`],
 	["fontWeight", "--mm-font-weight", String],
 	["borderWidth", "--mm-border-width", (v: number) => `${v}px`],
-	["branchColor", "--mm-branch", String],
+	["branchColor", "--mm-branch", cssColor],
 ];
 const EDGE_VARS: [keyof ResolvedStyle, string, (v: never) => string][] = [
-	["edgeColor", "--mm-edge-color", String],
+	["edgeColor", "--mm-edge-color", cssColor],
 	["edgeWidth", "--mm-edge-width", (v: number) => `${v}px`],
 ];
 const ALL_VARS = [...NODE_VARS, ...EDGE_VARS].map(([, name]) => name);
