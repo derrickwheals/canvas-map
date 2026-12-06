@@ -5,10 +5,12 @@
  *
  * Structural actions normalize the canvas first (proposal 2.2: tree flags, orders and sides that
  * were only inferred get written down), so the first edit to a hand-drawn map also writes those
- * marks, in the same undo step. Navigation never changes the data.
+ * marks, in the same undo step. Then the trees they touched are laid out (proposal 5), with any
+ * measured node sizes, again in the same step. Navigation never changes the data.
  */
 
 import type { ActionId } from "./keymap";
+import { layoutCanvas, type Size, type Spacing } from "./layout";
 import { buildForest } from "./model";
 import { navigate, type Direction, type NavMemory } from "./navigate";
 import {
@@ -22,6 +24,7 @@ import {
 	normalize,
 	promote,
 	toggleCollapse,
+	togglePin,
 	type OpOptions,
 	type OpResult,
 } from "./ops";
@@ -39,6 +42,10 @@ export interface ActionOutcome {
 
 export interface ActionContext extends OpOptions {
 	memory?: NavMemory;
+	/** Measured sizes of rendered nodes, for layout. */
+	sizes?: ReadonlyMap<string, Size>;
+	/** Spacing defaults from the settings. */
+	spacing?: Partial<Spacing>;
 }
 
 const NAVIGATION: Partial<Record<ActionId, Direction>> = {
@@ -50,7 +57,8 @@ const NAVIGATION: Partial<Record<ActionId, Direction>> = {
 
 type Structural = (data: CanvasData, id: string, options: OpOptions) => OpResult;
 
-const STRUCTURAL: Partial<Record<ActionId, { op: Structural; edit: boolean }>> = {
+/** `always`: lay out even though the op itself changed nothing (text may have changed size). */
+const STRUCTURAL: Partial<Record<ActionId, { op: Structural; edit: boolean; always?: boolean }>> = {
 	addChild: { op: (d, id, o) => addChild(d, id, o), edit: true },
 	commitAddChild: { op: (d, id, o) => addChild(d, id, o), edit: true },
 	addSibling: { op: (d, id, o) => addSibling(d, id, o), edit: true },
@@ -63,6 +71,10 @@ const STRUCTURAL: Partial<Record<ActionId, { op: Structural; edit: boolean }>> =
 	toggleCollapse: { op: toggleCollapse, edit: false },
 	deleteSubtree: { op: deleteSubtree, edit: false },
 	duplicate: { op: duplicateSubtree, edit: false },
+	togglePin: { op: togglePin, edit: false },
+	// Layout only: the tree is laid out below, like after any other structural action.
+	relayout: { op: (d, id) => ({ data: d, focus: id, changed: false }), edit: false, always: true },
+	commitExit: { op: (d, id) => ({ data: d, focus: id, changed: false }), edit: false, always: true },
 };
 
 /** Is this node part of the mind map, so actions can apply to it? Groups are not. */
@@ -78,7 +90,6 @@ export function runAction(action: ActionId, data: CanvasData, nodeId: string, co
 	const unchanged = (focus: string | null, edit = false): ActionOutcome => ({ data, changed: false, focus, edit });
 
 	if (action === "edit") return canActOn(data, nodeId) ? unchanged(nodeId, true) : null;
-	if (action === "commitExit") return unchanged(nodeId);
 
 	const direction = NAVIGATION[action];
 	if (direction) {
@@ -91,12 +102,29 @@ export function runAction(action: ActionId, data: CanvasData, nodeId: string, co
 	const entry = STRUCTURAL[action];
 	if (!entry) return null;
 	const normalized = normalize(data, context).data;
-	if (!buildForest(normalized).nodes.has(nodeId)) return null;
+	const before = buildForest(normalized);
+	const tree = before.nodes.get(nodeId);
+	if (!tree) return null;
 	const result = entry.op(normalized, nodeId, context);
-	if (!result.changed) {
+	if (!result.changed && !entry.always) {
 		// The op didn't apply (promoting a first-level node, say). Writing only the
 		// normalization would be a surprising undo step, so leave the canvas alone.
 		return unchanged(result.focus ?? nodeId);
 	}
-	return { data: result.data, changed: true, focus: result.focus, edit: entry.edit };
+	const laid = layoutTouched(result.data, [tree.root], result.focus, context);
+	if (!result.changed && laid === result.data) return unchanged(result.focus ?? nodeId);
+	return { data: laid, changed: true, focus: result.focus, edit: entry.edit };
+}
+
+/**
+ * Lay out the trees an action touched: the one it started in and the one its focus ends up in
+ * (they differ when a subtree moves to another tree). Roots that no longer exist are skipped.
+ */
+export function layoutTouched(data: CanvasData, roots: string[], focus: string | null, context: ActionContext = {}): CanvasData {
+	const forest = buildForest(data);
+	const touched = new Set(roots.filter((r) => forest.nodes.get(r)?.parent === null));
+	const focusRoot = focus === null ? undefined : forest.nodes.get(focus)?.root;
+	if (focusRoot !== undefined) touched.add(focusRoot);
+	if (touched.size === 0) return data;
+	return layoutCanvas(data, { roots: touched, sizes: context.sizes, spacing: context.spacing }).data;
 }

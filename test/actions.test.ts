@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { runAction, type ActionContext } from "../src/core/actions";
+import { layoutTouched, runAction, type ActionContext } from "../src/core/actions";
 import { sequentialIds } from "../src/core/ids";
 import { defaultBindings, resolveAction, type KeyInput, type KeyMode } from "../src/core/keymap";
 import { buildForest } from "../src/core/model";
@@ -51,10 +51,56 @@ describe("runAction", () => {
 		expect(out.focus).toBeNull();
 	});
 
-	it("edit and commitExit only move focus", () => {
+	it("edit only moves focus; commitExit too, once the map is laid out", () => {
 		const data = mindmap(MAP);
 		expect(runAction("edit", data, "A", ctx())).toMatchObject({ changed: false, focus: "A", edit: true });
-		expect(runAction("commitExit", data, "A", ctx())).toMatchObject({ changed: false, focus: "A", edit: false });
+		const laidOut = runAction("relayout", data, "A", ctx())!.data;
+		expect(runAction("commitExit", laidOut, "A", ctx())).toMatchObject({ data: laidOut, changed: false, focus: "A", edit: false });
+	});
+
+	it("commitExit lays out the tree with the edited node's new size", () => {
+		const laidOut = runAction("relayout", mindmap(MAP), "A", ctx())!.data;
+		const sizes = new Map([["A", { width: 300, height: 120 }]]);
+		const out = runAction("commitExit", laidOut, "A", { ...ctx(), sizes })!;
+		expect(out.changed).toBe(true);
+		expect(nodeById(out.data, "A")).toMatchObject({ width: 300, height: 120 });
+		expect(nodeById(out.data, "A1").x).toBe(nodeById(out.data, "A").x + 300 + 80);
+	});
+
+	it("structural actions lay out the tree they touched, and only that one", () => {
+		const data = mindmap(MAP + "\nOther\n  O1");
+		const other = { ...nodeById(data, "O1") };
+		const out = runAction("addChild", data, "A1", ctx())!;
+		expect(nodeById(out.data, "n1").x).toBe(nodeById(out.data, "A1").x + 160 + 80);
+		expect(nodeById(out.data, "O1")).toMatchObject({ x: other.x, y: other.y });
+		expect(nodeById(out.data, "Root")).toMatchObject({ x: nodeById(data, "Root").x, y: nodeById(data, "Root").y });
+	});
+
+	it("layoutTouched lays out the starting tree and the focus's tree, skipping roots that are gone", () => {
+		// As after a reparent of Other's subtree under A: both trees need laying out.
+		const data = mindmap(MAP + "\nOther\n  O1");
+		const out = layoutTouched(data, ["Other", "Gone"], "A1");
+		expect(nodeById(out, "A1").x).toBe(nodeById(out, "A").x + 160 + 80);
+		expect(nodeById(out, "O1").x).toBe(nodeById(out, "Other").x + 160 + 80);
+		expect(layoutTouched(data, ["Gone"], null)).toBe(data);
+	});
+
+	it("re-running layout on a laid-out tree changes nothing", () => {
+		const laidOut = runAction("relayout", mindmap(MAP), "A", ctx())!.data;
+		expect(runAction("relayout", laidOut, "A1", ctx())).toMatchObject({ changed: false, data: laidOut });
+	});
+
+	it("togglePin pins and unpins; unpinning puts the node back in the layout", () => {
+		const laidOut = runAction("relayout", mindmap(MAP), "A", ctx())!.data;
+		const pinned = runAction("togglePin", laidOut, "A", ctx())!;
+		expect(nodeById(pinned.data, "A").mindmap?.pinned).toBe(true);
+		const moved = structuredClone(pinned.data);
+		nodeById(moved, "A").x += 500;
+		const stays = runAction("relayout", moved, "A", ctx())!;
+		expect(nodeById(stays.data, "A").x).toBe(nodeById(laidOut, "A").x + 500);
+		const unpinned = runAction("togglePin", stays.data, "A", ctx())!;
+		expect(nodeById(unpinned.data, "A").mindmap?.pinned).toBeUndefined();
+		expect(nodeById(unpinned.data, "A").x).toBe(nodeById(laidOut, "A").x);
 	});
 
 	it("returns null for a node outside the trees, so the key passes through", () => {

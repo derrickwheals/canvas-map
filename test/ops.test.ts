@@ -16,7 +16,9 @@ import {
 	normalize,
 	promote,
 	reparent,
+	setLayout,
 	toggleCollapse,
+	togglePin,
 } from "../src/core/ops";
 import type { CanvasData } from "../src/core/types";
 import { dedent, deepFreeze, invariantViolations, loadFixture, mindmap, nodeById, outline, treeEdgeInto } from "./helpers";
@@ -429,6 +431,74 @@ describe("toggleCollapse", () => {
 	it("does nothing on a leaf", () => {
 		const before = frozen(MAP);
 		expect(toggleCollapse(before, "A1").changed).toBe(false);
+	});
+});
+
+describe("togglePin", () => {
+	it("pins and unpins a node, but never a root", () => {
+		const pinned = togglePin(frozen("Root\n  A"), "A");
+		expect(nodeById(pinned.data, "A").mindmap?.pinned).toBe(true);
+		expect(nodeById(togglePin(pinned.data, "A").data, "A").mindmap?.pinned).toBeUndefined();
+		expect(togglePin(frozen("Root\n  A"), "Root").changed).toBe(false);
+	});
+});
+
+describe("setLayout", () => {
+	it("changes the canvas's layout and the tree edge sides", () => {
+		const result = setLayout(frozen("Root\n  A\n    A1\n  B <"), "down");
+		expect(result.data.mindmap?.layout).toBe("down");
+		expect(treeEdgeInto(result.data, "A1")).toMatchObject({ fromSide: "bottom", toSide: "top" });
+		expect(invariantViolations(result.data)).toEqual([]);
+	});
+
+	it("keeps stored sides when leaving balanced, so coming back restores them", () => {
+		const right = setLayout(frozen("Root\n  A\n  B <"), "right");
+		expect(nodeById(right.data, "B").mindmap?.side).toBe("left");
+		expect(treeEdgeInto(right.data, "B")).toMatchObject({ fromSide: "right", toSide: "left" });
+		const back = setLayout(right.data, "balanced");
+		expect(outline(back.data)).toBe("Root\n  A\n  B <");
+		expect(invariantViolations(back.data)).toEqual([]);
+	});
+
+	it("gives branches without a stored side one when entering balanced, filling the lighter side", () => {
+		const right = mindmap("Root\n  A\n    A1\n    A2\n  B\n  C", { layout: "right" });
+		const result = setLayout(deepFreeze(right), "balanced");
+		expect(outline(result.data)).toBe("Root\n  A\n    A1\n    A2\n  B <\n  C <");
+		expect(invariantViolations(result.data)).toEqual([]);
+	});
+
+	it("sets one tree's layout, and clears it when it matches the canvas's", () => {
+		const data = frozen("R1\n  A\nR2\n  B");
+		const result = setLayout(data, "down", { root: "R2" });
+		expect(nodeById(result.data, "R2").mindmap?.layout).toBe("down");
+		expect(result.data.mindmap?.layout).toBe("balanced");
+		expect(treeEdgeInto(result.data, "B")).toMatchObject({ fromSide: "bottom", toSide: "top" });
+		expect(treeEdgeInto(result.data, "A")).toMatchObject({ fromSide: "right", toSide: "left" });
+		expect(nodeById(setLayout(result.data, "balanced", { root: "R2" }).data, "R2").mindmap?.layout).toBeUndefined();
+		// Setting the canvas to the tree's layout clears the tree's own.
+		expect(nodeById(setLayout(result.data, "down").data, "R2").mindmap?.layout).toBeUndefined();
+	});
+
+	it("does nothing for a node that isn't a root", () => {
+		expect(setLayout(frozen("Root\n  A"), "down", { root: "A" }).changed).toBe(false);
+	});
+});
+
+describe("per-tree layout", () => {
+	it("new nodes follow their own tree's layout", () => {
+		const data = mindmap("R1\n  A\nR2\n  B");
+		nodeById(data, "R2").mindmap = { role: "root", layout: "down" };
+		const result = addChild(deepFreeze(data), "R2", ids());
+		expect(treeEdgeInto(result.data, "n1")).toMatchObject({ fromSide: "bottom", toSide: "top" });
+		expect(nodeById(result.data, "n1").mindmap?.side).toBeUndefined();
+	});
+
+	it("a root moved into another tree loses its own layout", () => {
+		const data = mindmap("R1\n  A\nR2\n  B");
+		nodeById(data, "R2").mindmap = { role: "root", layout: "down" };
+		const result = reparent(deepFreeze(data), "R2", "A");
+		expect(nodeById(result.data, "R2").mindmap?.layout).toBeUndefined();
+		expect(treeEdgeInto(result.data, "B")).toMatchObject({ fromSide: "right", toSide: "left" });
 	});
 });
 

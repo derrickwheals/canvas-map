@@ -33,16 +33,16 @@ export function rememberVisit(memory: NavMemory, forest: Forest, id: string): vo
 type Move = "parent" | "child" | "previous" | "next";
 
 function moveFor(forest: Forest, tree: TreeNode, direction: Direction): { move: Move; side: BranchSide | null } | null {
-	if (forest.layout === "down") {
+	if (tree.layout === "down") {
 		const move = ({ up: "parent", down: "child", left: "previous", right: "next" } as const)[direction];
 		return { move, side: null };
 	}
 	if (tree.parent === null) {
 		// A root: left and right reach the children on that side.
 		if (direction === "left" || direction === "right") {
-			const side = forest.layout === "balanced" ? direction : null;
-			if (forest.layout === "right" && direction === "left") return null;
-			if (forest.layout === "left" && direction === "right") return null;
+			const side = tree.layout === "balanced" ? direction : null;
+			if (tree.layout === "right" && direction === "left") return null;
+			if (tree.layout === "left" && direction === "right") return null;
 			return { move: "child", side };
 		}
 		return null;
@@ -73,7 +73,7 @@ export function navigate(forest: Forest, id: string, direction: Direction, memor
 		case "child": {
 			if (tree.collapsed) return null;
 			// Under a root in balanced layout, only the children on the chosen side.
-			const filterSide = tree.parent === null && forest.layout === "balanced";
+			const filterSide = tree.parent === null && tree.layout === "balanced";
 			const children = tree.children.filter((c) => !filterSide || forest.nodes.get(c)?.side === step.side);
 			if (children.length === 0) return null;
 			const remembered = memory?.get(memoryKey(id, filterSide ? step.side : (forest.nodes.get(children[0] as string)?.side ?? null)));

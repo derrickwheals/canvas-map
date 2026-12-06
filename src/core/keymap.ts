@@ -26,6 +26,8 @@ export type ActionId =
 	| "toggleCollapse"
 	| "deleteSubtree"
 	| "duplicate"
+	| "relayout"
+	| "togglePin"
 	| "commitAddSibling"
 	| "commitAddChild"
 	| "commitExit";
@@ -55,6 +57,8 @@ export const ACTIONS: readonly ActionInfo[] = [
 	{ id: "toggleCollapse", mode: "node", name: "Fold or unfold", defaultKeys: ["Mod+."] },
 	{ id: "deleteSubtree", mode: "node", name: "Delete node and its subtree", defaultKeys: ["Delete", "Backspace"] },
 	{ id: "duplicate", mode: "node", name: "Duplicate subtree", defaultKeys: ["Mod+D"] },
+	{ id: "relayout", mode: "node", name: "Re-run layout", defaultKeys: ["Mod+Shift+L"] },
+	{ id: "togglePin", mode: "node", name: "Pin or unpin position", defaultKeys: [] },
 	{ id: "commitAddSibling", mode: "editing", name: "Save and add sibling", defaultKeys: ["Enter"] },
 	{ id: "commitAddChild", mode: "editing", name: "Save and add child", defaultKeys: ["Tab"] },
 	{ id: "commitExit", mode: "editing", name: "Save and stop editing", defaultKeys: ["Escape"] },

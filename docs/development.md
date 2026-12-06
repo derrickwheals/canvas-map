@@ -2,9 +2,9 @@
 
 ## Layout
 
-- `src/core/` is pure TypeScript with no Obsidian imports. It holds the data model, the operations, the diff, and for phase 2 the key bindings (`keymap.ts`), arrow-key navigation (`navigate.ts`) and the action dispatcher (`actions.ts`). It is unit-tested in Node.
-- `src/adapter/` is the only code that touches Obsidian's canvas internals. `canvas-bridge.ts` reads and patches the canvas, `controller.ts` runs one action (read, operate, diff, apply, focus) and `keyboard.ts` decides which keys are the plugin's.
-- `src/main.ts` is the plugin: key interception, commands, "New mind map", "Convert canvas to mind map" and the settings tab (`src/ui/settings-tab.ts`).
+- `src/core/` is pure TypeScript with no Obsidian imports. It holds the data model, the operations, the diff, the key bindings (`keymap.ts`), arrow-key navigation (`navigate.ts`), the action dispatcher (`actions.ts`) and, from phase 3, layout (`layout/`). It is unit-tested in Node.
+- `src/adapter/` is the only code that touches Obsidian's canvas internals. `canvas-bridge.ts` reads and patches the canvas, `controller.ts` runs one action (read, measure, operate and lay out, diff, apply, focus), `keyboard.ts` decides which keys are the plugin's, `measure.ts` fits text nodes to their text and `auto-layout.ts` re-fits a tree after an edit ends.
+- `src/main.ts` is the plugin: key interception, commands, "New mind map", "Convert canvas to mind map", the layout commands (with `src/ui/layout-picker.ts`) and the settings tab (`src/ui/settings-tab.ts`).
 
 ## Commands
 
@@ -19,6 +19,8 @@ node scripts/e2e/run.mjs    # end-to-end check in the running app (see below)
 
 ## End-to-end check
 
-`scripts/e2e/run.mjs` checks the phase 2 exit criterion in the real app. It needs Obsidian running with `test-vault` open and the plugin built. It reloads the plugin, creates a new mind map and builds a 3-level map with real key events sent through the Chrome DevTools Protocol. It then exercises the other node keys and undo, checks that an ordinary canvas is left alone until it is converted, and checks the file written to disk. It prints one PASS/FAIL line per check and exits non-zero on failure.
+`scripts/e2e/run.mjs` checks the phase 2 and phase 3 exit criteria in the real app. It needs Obsidian running with `test-vault` open and the plugin built. It reloads the plugin, creates a new mind map and builds a 3-level map with real key events sent through the Chrome DevTools Protocol. It then exercises the other node keys and undo, checks that an ordinary canvas is left alone until it is converted, and checks the file written to disk. A second map checks layout in the app: no overlaps, a root that doesn't move, nodes fitted to their text, one undo for an edit and its refit, Mod+Shift+L, pinning, and switching to the `down` layout through the picker. It prints one PASS/FAIL line per check and exits non-zero on failure.
+
+The phase 3 exit criterion, no overlaps on 500 random trees with the root never moving, is a property test in `test/layout.test.ts`, run for each of the four layouts.
 
 The Obsidian window doesn't need to be in front. During the run, background throttling is turned off and focus is emulated, and both are restored afterwards. Files the run creates are deleted at the end, pass or fail. Pass `--keep` to keep the mind map, or `--verbose` to print the selection and undo history after each step.

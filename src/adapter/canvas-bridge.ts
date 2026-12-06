@@ -23,11 +23,17 @@ export interface InternalNode {
 	y: number;
 	width: number;
 	height: number;
+	/** Text nodes only. */
+	text?: string;
 	isEditing?: boolean;
 	nodeEl?: HTMLElement;
+	canvas?: InternalCanvas;
+	/** The rendered content. For a text node, `previewMode.renderer.previewEl` is its rendered Markdown. */
+	child?: { previewMode?: { renderer?: { previewEl?: HTMLElement; onResize?: () => void } } };
 	getBBox(): BBox;
 	startEditing(): void;
 	blur(): void;
+	setIsEditing(editing: boolean): void;
 }
 
 export interface InternalEdge {
@@ -125,6 +131,31 @@ export function recordStep(canvas: InternalCanvas): void {
 
 /** Apply a patch from `diffCanvas` and record it as one undo step. */
 export function applyPatch(canvas: InternalCanvas, patch: CanvasPatch): void {
+	applyChanges(canvas, patch);
+	recordStep(canvas);
+}
+
+/**
+ * Apply a follow-up patch (a size refit after an edit) as part of the latest undo step rather than
+ * a new one. If changes are still waiting to be recorded (text typed less than the debounce ago),
+ * they and the patch are recorded together as one new step. Otherwise the latest step is replaced
+ * by the patched state, so one undo still goes back to before the action that caused the refit.
+ */
+export function amendLatestStep(canvas: InternalCanvas, patch: CanvasPatch): void {
+	const history = canvas.history;
+	const latest = history?.data?.[history.current];
+	const pending = !latest || !deepEqual(latest, canvas.getData());
+	applyChanges(canvas, patch);
+	if (pending) {
+		recordStep(canvas);
+		return;
+	}
+	canvas.requestSave();
+	canvas.requestPushHistory.cancel();
+	history.data[history.current] = canvas.getData();
+}
+
+function applyChanges(canvas: InternalCanvas, patch: CanvasPatch): void {
 	for (const id of patch.edges.removed) {
 		const edge = canvas.edges.get(id);
 		if (edge) canvas.removeEdge(edge);
@@ -135,6 +166,11 @@ export function applyPatch(canvas: InternalCanvas, patch: CanvasPatch): void {
 	}
 	const nodes = [...patch.nodes.updated, ...patch.nodes.added];
 	const edges = [...patch.edges.updated, ...patch.edges.added];
+	const sizeBefore = new Map<string, string>();
+	for (const n of patch.nodes.updated) {
+		const live = canvas.nodes.get(n.id);
+		if (live) sizeBefore.set(n.id, `${live.width}x${live.height}`);
+	}
 	// importData upserts by id and, with clear = false, leaves everything else alone.
 	if (nodes.length > 0 || edges.length > 0) canvas.importData({ nodes, edges }, false);
 	if (patch.mindmap) {
@@ -142,7 +178,23 @@ export function applyPatch(canvas: InternalCanvas, patch: CanvasPatch): void {
 		if (patch.mindmap.value === undefined) delete canvas.data.mindmap;
 		else canvas.data.mindmap = structuredClone(patch.mindmap.value);
 	}
-	recordStep(canvas);
+	// A resize through importData doesn't tell the text renderer, which then keeps the heights it
+	// worked out for the old width, so the text overflows and scrolls. Tell it, as Obsidian's own
+	// resize does, once the canvas has drawn the new size: it draws in an animation frame that
+	// importData has already requested, so a frame requested now runs after it.
+	const resized = [...sizeBefore].filter(([id, before]) => {
+		const live = canvas.nodes.get(id);
+		return live && `${live.width}x${live.height}` !== before;
+	});
+	if (resized.length === 0) return;
+	const win = canvas.wrapperEl.ownerDocument.defaultView ?? window;
+	win.requestAnimationFrame(() => {
+		for (const [id] of resized) {
+			const renderer = canvas.nodes.get(id)?.child?.previewMode?.renderer;
+			renderer?.onResize?.();
+			if (renderer?.previewEl) renderer.previewEl.scrollTop = 0;
+		}
+	});
 }
 
 /** Select a node, scroll it into view and, optionally, start editing its text. */
@@ -167,6 +219,40 @@ function startEditingWhenReady(canvas: InternalCanvas, node: InternalNode, attem
 		node.startEditing();
 		if (!node.isEditing && attempts > 1) startEditingWhenReady(canvas, node, attempts - 1);
 	}, attempts === 40 ? 0 : 25);
+}
+
+/** The rendered Markdown of a text node, when it is showing (not being edited, and rendered). */
+export function renderedText(node: InternalNode): HTMLElement | null {
+	const el = node.child?.previewMode?.renderer?.previewEl;
+	if (!el || node.isEditing || typeof node.text !== "string") return null;
+	return el.isShown() ? el : null;
+}
+
+/**
+ * Call `onEnd(node)` whenever a canvas node stops being edited, however that happens (a key, a
+ * click elsewhere). Wraps `setIsEditing` on the nodes' shared prototype, found from a live node.
+ * Returns an undo function.
+ */
+export function onEditingEnd(sample: InternalNode, onEnd: (node: InternalNode) => void): () => void {
+	let proto: object | null = Object.getPrototypeOf(sample) as object | null;
+	while (proto && !Object.prototype.hasOwnProperty.call(proto, "setIsEditing")) proto = Object.getPrototypeOf(proto) as object | null;
+	if (!proto) return () => {};
+	const owner = proto as { setIsEditing: (this: InternalNode, editing: boolean) => void };
+	const original = owner.setIsEditing;
+	owner.setIsEditing = function (this: InternalNode, editing: boolean) {
+		const was = !!this.isEditing;
+		original.call(this, editing);
+		if (was && !editing) {
+			try {
+				onEnd(this);
+			} catch (e) {
+				console.error("canvas-mindmap: after editing", e);
+			}
+		}
+	};
+	return () => {
+		if (owner.setIsEditing !== original) owner.setIsEditing = original;
+	};
 }
 
 /** End text editing, keeping the node selected and its text. */

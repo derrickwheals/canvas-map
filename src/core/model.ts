@@ -58,9 +58,12 @@ export interface TreeNode {
 	collapsed: boolean;
 	/** True when an ancestor is collapsed. */
 	hidden: boolean;
+	/** The layout of this node's tree: the root's override, else the canvas's. */
+	layout: LayoutMode;
 }
 
 export interface Forest {
+	/** The canvas's layout. A tree can override it: see `TreeNode.layout`. */
 	layout: LayoutMode;
 	/** Root ids in file order. */
 	roots: string[];
@@ -78,6 +81,12 @@ export interface Forest {
 
 export function layoutOf(data: CanvasData): LayoutMode {
 	return data.mindmap?.layout ?? DEFAULT_LAYOUT;
+}
+
+/** The layout of the tree rooted at `root`: its own override, else the canvas's. */
+export function treeLayoutOf(data: CanvasData, root: CanvasNode | undefined): LayoutMode {
+	const own = root?.mindmap?.layout;
+	return typeof own === "string" && own !== "" ? own : layoutOf(data);
 }
 
 export function isMindmap(data: CanvasData): boolean {
@@ -178,8 +187,21 @@ export function buildForest(data: CanvasData): Forest {
 	const childrenOf = new Map<string, string[]>();
 	for (const id of placed.keys()) childrenOf.set(id, []);
 	for (const [child, parent] of parentOf) childrenOf.get(parent)?.push(child);
-	const axis: "x" | "y" = layout === "down" ? "x" : "y";
-	const sortKey = (id: string) => {
+	const rootOf = (id: string): string => {
+		let current = id;
+		for (let parent = parentOf.get(current); parent !== undefined; parent = parentOf.get(current)) current = parent;
+		return current;
+	};
+	const layoutByRoot = new Map<string, LayoutMode>();
+	const layoutUnder = (root: string): LayoutMode => {
+		let found = layoutByRoot.get(root);
+		if (found === undefined) {
+			found = treeLayoutOf(data, placed.get(root));
+			layoutByRoot.set(root, found);
+		}
+		return found;
+	};
+	const sortKey = (id: string, axis: "x" | "y") => {
 		const node = placed.get(id) as CanvasNode;
 		const order = node.mindmap?.order;
 		return {
@@ -188,10 +210,12 @@ export function buildForest(data: CanvasData): Forest {
 			file: fileIndex.get(id) ?? 0,
 		};
 	};
-	for (const list of childrenOf.values()) {
+	for (const [parent, list] of childrenOf) {
+		if (list.length < 2) continue;
+		const axis: "x" | "y" = layoutUnder(rootOf(parent)) === "down" ? "x" : "y";
 		list.sort((a, b) => {
-			const ka = sortKey(a);
-			const kb = sortKey(b);
+			const ka = sortKey(a, axis);
+			const kb = sortKey(b, axis);
 			if (ka.order !== kb.order) return ka.order < kb.order ? -1 : 1;
 			return ka.pos - kb.pos || ka.file - kb.file;
 		});
@@ -202,6 +226,7 @@ export function buildForest(data: CanvasData): Forest {
 	const nodes = new Map<string, TreeNode>();
 	for (const root of roots) {
 		const rootNode = placed.get(root) as CanvasNode;
+		const treeLayout = layoutUnder(root);
 		const stack: Array<{ id: string; depth: number; branch: string | null; side: BranchSide | null; hidden: boolean }> = [
 			{ id: root, depth: 0, branch: null, side: null, hidden: false },
 		];
@@ -221,6 +246,7 @@ export function buildForest(data: CanvasData): Forest {
 				side: item.side,
 				collapsed,
 				hidden: item.hidden,
+				layout: treeLayout,
 			});
 			for (let i = children.length - 1; i >= 0; i--) {
 				const child = children[i] as string;
@@ -229,7 +255,7 @@ export function buildForest(data: CanvasData): Forest {
 					id: child,
 					depth: item.depth + 1,
 					branch: isMain ? child : item.branch,
-					side: isMain ? mainBranchSide(layout, placed.get(child) as CanvasNode, rootNode) : item.side,
+					side: isMain ? mainBranchSide(treeLayout, placed.get(child) as CanvasNode, rootNode) : item.side,
 					hidden: item.hidden || collapsed,
 				});
 			}

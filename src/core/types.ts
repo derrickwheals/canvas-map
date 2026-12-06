@@ -22,6 +22,8 @@ export interface CanvasMindmap {
 	theme?: string;
 	layout?: LayoutMode;
 	styleRules?: unknown[];
+	/** Spacing overrides for this canvas, in canvas units. */
+	spacing?: { levelGap?: number; siblingGap?: number };
 	[key: string]: unknown;
 }
 
@@ -35,7 +37,10 @@ export interface NodeMindmap {
 	side?: BranchSide;
 	collapsed?: boolean;
 	style?: Record<string, unknown>;
+	/** Keep this node where it is: layout places its subtree from it and leaves it out of its siblings. */
 	pinned?: boolean;
+	/** On a root only: this tree's layout, overriding the canvas's `mindmap.layout`. */
+	layout?: LayoutMode;
 	[key: string]: unknown;
 }
 

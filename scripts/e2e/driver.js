@@ -39,6 +39,7 @@
 		".": { code: "Period", vk: 190, text: "." },
 		d: { code: "KeyD", vk: 68, text: "d" },
 		z: { code: "KeyZ", vk: 90, text: "z" },
+		l: { code: "KeyL", vk: 76, text: "l" },
 	};
 	const MOD = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 	const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -107,6 +108,27 @@
 		return lines.join("\n");
 	}
 
+	/** Node boxes by text (texts must be unique), straight from the canvas data. */
+	function boxes() {
+		const out = {};
+		for (const n of canvas().getData().nodes) out[n.text || n.id] = { id: n.id, x: n.x, y: n.y, width: n.width, height: n.height, mindmap: n.mindmap };
+		return out;
+	}
+
+	/** Pairs of nodes whose boxes overlap. */
+	function overlaps() {
+		const list = Object.entries(boxes());
+		const out = [];
+		for (let i = 0; i < list.length; i++) {
+			for (let j = i + 1; j < list.length; j++) {
+				const [an, a] = list[i];
+				const [bn, b] = list[j];
+				if (a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height) out.push(`${an} / ${bn}`);
+			}
+		}
+		return out;
+	}
+
 	/** Wait until a node is being edited and its editor (an iframe) has keyboard focus. */
 	async function editorReady(timeout = 3000) {
 		const start = performance.now();
@@ -119,6 +141,6 @@
 		return false;
 	}
 
-	window.mmE2E = { key, type, state, outline, sleep, canvas, editorReady, begin, end };
+	window.mmE2E = { key, type, state, outline, sleep, canvas, editorReady, begin, end, boxes, overlaps };
 	return "driver installed";
 })();

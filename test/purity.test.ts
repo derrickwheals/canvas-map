@@ -11,6 +11,9 @@ describe("src/core", () => {
 	it.each(files)("%s imports only other core modules", (file) => {
 		const source = readFileSync(join(dir, file), "utf8");
 		const imports = [...source.matchAll(/from\s+["']([^"']+)["']/g)].map((m) => m[1]);
-		expect(imports.filter((spec) => !spec?.startsWith("./"))).toEqual([]);
+		// Relative imports only, and none that climb out of src/core.
+		const depth = file.split(/[\\/]/).length - 1;
+		const escapes = (spec: string) => spec.split("/").filter((p) => p === "..").length > depth;
+		expect(imports.filter((spec) => !spec || !/^\.\.?\//.test(spec) || escapes(spec))).toEqual([]);
 	});
 });

@@ -27,24 +27,7 @@ import {
 	type OpResult,
 } from "../src/core/ops";
 import type { CanvasData } from "../src/core/types";
-import { deepFreeze, invariantViolations, mindmap } from "./helpers";
-
-/** mulberry32: a small seeded PRNG, so a failure can be replayed. */
-function rng(seed: number) {
-	let a = seed >>> 0;
-	const next = () => {
-		a = (a + 0x6d2b79f5) >>> 0;
-		let t = a;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-	};
-	return {
-		next,
-		int: (n: number) => Math.floor(next() * n),
-		pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T,
-	};
-}
+import { deepFreeze, invariantViolations, mindmap, rng } from "./helpers";
 
 function randomOutline(r: ReturnType<typeof rng>, roots: number, size: number): string {
 	const lines: string[] = [];

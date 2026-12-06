@@ -1,6 +1,8 @@
 import { PluginSettingTab, Setting, type App } from "obsidian";
 import { ACTIONS, actionInfo, findConflicts, parseBindingList, type ActionInfo, type KeyMode } from "../core/keymap";
+import { layoutNames } from "../core/layout";
 import type CanvasMindmapPlugin from "../main";
+import { DEFAULT_SETTINGS, type MindmapSettings } from "../settings";
 
 const MODE_HEADINGS: Record<KeyMode, { name: string; desc: string }> = {
 	node: { name: "Node selected", desc: "Keys used when one mind-map node is selected and its text isn't being edited." },
@@ -20,6 +22,8 @@ export class MindmapSettingTab extends PluginSettingTab {
 	override display(): void {
 		const { containerEl } = this;
 		containerEl.empty();
+		this.renderLayout();
+		new Setting(containerEl).setName("Key bindings").setHeading();
 		containerEl.createEl("p", {
 			cls: "setting-item-description",
 			text:
@@ -34,6 +38,52 @@ export class MindmapSettingTab extends PluginSettingTab {
 			new Setting(containerEl).setName(MODE_HEADINGS[mode].name).setDesc(MODE_HEADINGS[mode].desc).setHeading();
 			for (const action of ACTIONS.filter((a) => a.mode === mode)) this.renderAction(action);
 		}
+	}
+
+	private renderLayout(): void {
+		const { containerEl } = this;
+		const settings = this.plugin.settings;
+		const save = async () => {
+			await this.plugin.saveSettings();
+		};
+		new Setting(containerEl).setName("Layout").setHeading();
+		new Setting(containerEl)
+			.setName("Layout for new mind maps")
+			.setDesc("Each mind map can then be changed with the “Change layout” commands.")
+			.addDropdown((dropdown) => {
+				for (const name of layoutNames()) dropdown.addOption(name, name);
+				dropdown.setValue(settings.defaultLayout).onChange(async (value) => {
+					settings.defaultLayout = value;
+					await save();
+				});
+			});
+		const numeric = (key: "levelGap" | "siblingGap" | "maxNodeWidth", name: string, desc: string, min: number) => {
+			new Setting(containerEl)
+				.setName(name)
+				.setDesc(`${desc} Default: ${DEFAULT_SETTINGS[key]}.`)
+				.addText((text) => {
+					text.inputEl.type = "number";
+					text.setValue(String(settings[key])).onChange(async (value) => {
+						const n = Number(value);
+						if (value.trim() === "" || !Number.isFinite(n) || n < min) return;
+						(settings as Pick<MindmapSettings, typeof key>)[key] = n;
+						if (key === "maxNodeWidth") this.plugin.sizer.clear();
+						await save();
+					});
+				});
+		};
+		numeric("levelGap", "Gap between levels", "Space between a node and its children.", 0);
+		numeric("siblingGap", "Gap between branches", "Space between neighbouring nodes and branches.", 0);
+		new Setting(containerEl)
+			.setName("Fit nodes to their text")
+			.setDesc("Text nodes shrink or grow to fit their text after each edit, up to the maximum width.")
+			.addToggle((toggle) =>
+				toggle.setValue(settings.autoFit).onChange(async (value) => {
+					settings.autoFit = value;
+					await save();
+				}),
+			);
+		numeric("maxNodeWidth", "Maximum node width", "Text wraps once a node is this wide.", 40);
 	}
 
 	private renderAction(action: ActionInfo): void {

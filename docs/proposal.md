@@ -53,8 +53,8 @@ The spec doesn't forbid extra keys, and Obsidian has been observed to keep unkno
 }
 ```
 
-- **Top-level `mindmap`:** marks the canvas as a mind map and holds the theme, the layout mode and the style rules.
-- **Node `mindmap`:** sibling `order`, `side` (left or right in balanced layout), `collapsed`, an optional `style` override, and `pinned` for a manual position.
+- **Top-level `mindmap`:** marks the canvas as a mind map and holds the theme, the layout mode, optional `spacing` overrides (`levelGap`, `siblingGap`) and the style rules.
+- **Node `mindmap`:** sibling `order`, `side` (left or right in balanced layout), `collapsed`, an optional `style` override, `pinned` for a manual position and, on a root only, `layout` to override the canvas's layout for that tree.
 - **Edge `mindmap.tree`:** tells tree edges apart from relations unambiguously. If it's missing, the plugin infers it once with the rules in 2.1 and then writes it.
 
 ### 2.3 Portable fallback ("baking")
@@ -69,8 +69,9 @@ src/
     model.ts            # CanvasData -> Forest (trees, parent/children maps, depth, branch)
     ops.ts              # addChild, addSibling, delete, promote, demote, reorder, reparent, toggleCollapse
     layout/
-      tidy.ts           # variable-size tidy tree (van der Ploeg / Reingold-Tilford variant)
-      modes.ts          # right, left, balanced (both sides), down (org chart)
+      tidy.ts           # variable-size, non-layered tidy tree (contours include each parent's edge fan)
+      modes.ts          # right, left, balanced (both sides), down (org chart); registry by name
+      index.ts          # layoutCanvas: sizes, pinned anchors, folded subtrees, edge sides
     style/
       resolve.ts        # cascade: theme -> depth rules -> branch rules -> node override
       themes.ts         # built-in themes and palettes
@@ -81,11 +82,14 @@ src/
     actions.ts          # action + data + selected node -> new data, focus, start editing?
   adapter/              # the only code that touches Obsidian canvas internals
     canvas-bridge.ts    # find the active canvas, read data, apply patch, select, start editing, history
-    controller.ts       # one action: read, run, diff, apply as one undo step, focus
+    controller.ts       # one action: read, measure, run, diff, apply as one undo step, focus
     keyboard.ts         # keydown interception (keymap scopes, window fallback)
+    measure.ts          # fit text nodes to their rendered text, with a cache by text
+    auto-layout.ts      # after editing ends: re-fit and re-lay out the tree, joining the last undo step
     dom-decorator.ts    # adds data-mm-* attributes and classes to node/edge elements
   ui/
-    settings-tab.ts     # key bindings, default theme, layout spacing
+    settings-tab.ts     # key bindings, default layout, spacing, auto-fit
+    layout-picker.ts    # the "Change layout" picker
     style-panel.ts      # per-canvas theme and rule editor (side view)
     mobile-toolbar.ts   # child/sibling/delete buttons for touch devices
   main.ts
@@ -97,7 +101,7 @@ Every user action runs the same loop: **read** the canvas data, apply a **pure o
 
 Obsidian has no public canvas editing API. Existing plugins (Canvas Mindmap, Advanced Canvas) reach the internal `Canvas` object through `view.canvas` and patch it with `monkey-around`. The bridge wraps exactly the surface we need:
 
-Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phase 2 on 1.16.0 (see `docs/spike-findings.md`):
+Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phases 2 and 3 on 1.16.0 (see `docs/spike-findings.md`):
 
 | Need | Internal surface |
 |---|---|
@@ -107,6 +111,9 @@ Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phase 2 on 1.16.0 (see 
 | Selection and editing | `canvas.selectOnly(node)`, `node.startEditing()` (deferred one tick, and retried until the node has rendered), `node.blur()` to end editing |
 | Undo grouping | `canvas.requestSave()` then `canvas.requestPushHistory.run()`, which records the debounced push at once. **Never** call `pushHistory` as well, because that records a duplicate step. Text committed from the editor is recorded first, as its own step. |
 | Persist | `canvas.requestSave()` |
+| Measure a text node | `node.child.previewMode.renderer.previewEl`: with its height set to 1px, `scrollHeight` is the text's height (Obsidian's own double-click-to-fit does this). Clear the sizer's pinned `min-height` while measuring. After a resize through `importData`, call `renderer.onResize()` a frame later, or the text keeps its old-width heights and scrolls. |
+| Notice the end of editing | `setIsEditing(false)` on the nodes' shared prototype. The rendered text catches up one animation frame later. |
+| Amend the last undo step | When nothing is waiting to be recorded, replace `canvas.history.data[current]` after `requestSave()` and `requestPushHistory.cancel()`. |
 | Keyboard | A catch-all handler at the front of `app.scope` and of each canvas view's `scope`, so it runs before Obsidian's hotkeys (F2 renames the file) and the canvas's own arrow keys. A capture-phase `keydown` on `window` as a fallback. Keys typed while editing arrive as untrusted events forwarded from the editor, so don't filter on `isTrusted`. |
 | React to change | patch `canvas.requestSave` or the node change hooks, then re-decorate (still to be built) |
 
@@ -159,12 +166,13 @@ All bindings can be changed in settings. Each one is also registered as an Obsid
 - **Algorithm:** a tidy tree that handles variable node sizes (van der Ploeg's non-layered tidy tree). Parents are centred on their children and subtrees never overlap. It runs in linear time, which is fine for maps with thousands of nodes.
 - **Modes:** `balanced` is the **default** (as in MindNode): first-level branches are split between left and right, weighed by subtree height, and each node keeps its `side` so branches don't flip as the map grows. Supporting several layouts is a requirement, not an extra. Version 1 ships `balanced`, `right`, `left` and `down` (org chart), and later modes can be added, such as `up`, a timeline, or a compact list-like outline layout.
 - **Pluggable layouts:** each mode implements one interface, `layout(tree, sizes, options) -> positions + edge sides`, registered by name. Adding a mode doesn't touch the rest of the code.
-- **Choosing a layout:** a plugin setting holds the default for new maps (`balanced` out of the box). `mindmap.layout` on the canvas overrides it for one file, and a per-root override allows two trees in one canvas to differ. A "Change layout" command and a picker in the style panel switch modes, and the change is one undo step. Switching away from `balanced` keeps the stored `side` values, so switching back restores the original arrangement.
-- **Node sizing:** text nodes auto-fit their content by measuring the rendered DOM, with a maximum width so long text wraps. Size changes after editing trigger a re-layout.
+- **Choosing a layout:** a plugin setting holds the default for new maps (`balanced` out of the box). `mindmap.layout` on the canvas overrides it for one file, and a per-root override (`mindmap.layout` on the root node) allows two trees in one canvas to differ. A "Change layout" command and a picker in the style panel switch modes, and the change is one undo step. Switching away from `balanced` keeps the stored `side` values, so switching back restores the original arrangement.
+- **Node sizing:** text nodes auto-fit their content by measuring the rendered DOM, with a maximum width so long text wraps. Size changes after editing trigger a re-layout. The refit runs a frame after editing ends and joins the latest undo step, so one undo reverses an edit together with its refit. Auto-fit can be turned off in settings.
 - **Spacing:** horizontal gap per level and vertical gap between siblings, both set in settings. They can be overridden per canvas.
 - **Edge sides:** for tree edges, `fromSide` and `toSide` are recomputed from the side each branch is on.
 - **Scope:** only the affected tree is re-laid out, and the root stays where it is so the map doesn't jump. Transitions are animated with CSS `transform` (a nice-to-have).
-- **Folding:** collapsed descendants stay in the file and are hidden with a CSS class. Layout skips them and a badge on the parent shows the hidden count. Other viewers just see the whole tree, which is the right failure mode.
+- **Pinning:** a pinned node keeps its position, and its subtree is laid out from it in its branch's direction. Its siblings close up as if it weren't there; layout doesn't steer the rest of the tree around it. A root always keeps its position, so it can't be pinned.
+- **Folding:** collapsed descendants stay in the file and are hidden with a CSS class. Layout skips them and a badge on the parent shows the hidden count. Other viewers just see the whole tree, which is the right failure mode. Until the CSS hiding lands (phase 5), folded descendants stay visible and move with their folded parent, so they can overlap the rest of the tree.
 
 ## 6. Styling
 

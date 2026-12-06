@@ -158,7 +158,6 @@ export function treeEdgeInto(data: CanvasData, id: string): CanvasEdge {
 export function invariantViolations(data: CanvasData): string[] {
 	const out: string[] = [];
 	const forest = buildForest(data);
-	const layout = layoutOf(data);
 	for (const issue of forest.issues) out.push(`issue: ${issue.kind} ${issue.message}`);
 
 	const ids = new Set<string>();
@@ -174,6 +173,7 @@ export function invariantViolations(data: CanvasData): string[] {
 
 	for (const tree of forest.nodes.values()) {
 		const node = nodeById(data, tree.id);
+		const layout = tree.layout;
 		tree.children.forEach((child, i) => {
 			const order = nodeById(data, child).mindmap?.order;
 			if (order !== i) out.push(`${child} under ${tree.id} has order ${String(order)}, expected ${i}`);
@@ -194,4 +194,21 @@ export function invariantViolations(data: CanvasData): string[] {
 		}
 	}
 	return out;
+}
+
+/** mulberry32: a small seeded PRNG, so a failure can be replayed. */
+export function rng(seed: number) {
+	let a = seed >>> 0;
+	const next = () => {
+		a = (a + 0x6d2b79f5) >>> 0;
+		let t = a;
+		t = Math.imul(t ^ (t >>> 15), t | 1);
+		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+		return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+	};
+	return {
+		next,
+		int: (n: number) => Math.floor(next() * n),
+		pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T,
+	};
 }

@@ -132,6 +132,106 @@ const checks = [
 	],
 ];
 
+// Phase 3: layout, auto-fit, pinning and layout modes, on a fresh map built from the keyboard.
+const layoutScenario = `(async () => {
+	const { key, type, state, sleep, editorReady, boxes, overlaps, canvas } = mmE2E;
+	await mmE2E.begin();
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	const settle = async () => { await frame(); await sleep(50); };
+	const select = (text) => { const c = canvas(); const id = boxes()[text].id; c.selectOnly(c.nodes.get(id)); c.wrapperEl.focus(); };
+	try {
+		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+		const file = state().file;
+		const first = canvas().getData().nodes[0]; const root0 = { x: first.x, y: first.y };
+		await type("Plan");
+		await key("Tab"); await type("Research");
+		await key("Tab"); await type("Papers");
+		await key("Enter"); await type("Interviews with a long title that has to wrap onto a second line in its node");
+		await key("Enter"); await type("Notes");
+		await key("Escape"); await settle();
+		select("Plan"); await key("Tab"); await type("Build");
+		await key("Tab"); await type("Prototype");
+		await key("Escape"); await settle();
+		select("Plan"); await key("Tab"); await type("Ship");
+		await key("Escape"); await settle();
+		// An empty node, committed without text, stays as high as a one-line node.
+		await key("Enter"); await editorReady(); await key("Escape"); await settle();
+		const emptyNode = Object.values(boxes()).find((n) => n.id === state().selected);
+		await key("Backspace"); await settle();
+		const built = boxes();
+		const builtOverlaps = overlaps();
+
+		// Undo after an edit reverts the text and its refit together.
+		const notesId = boxes()["Notes"].id;
+		const byId = (id) => Object.values(boxes()).find((b) => b.id === id);
+		select("Notes");
+		await key("F2"); await editorReady(); await type("More and more notes about ");
+		await key("Escape"); await settle();
+		const edited = byId(notesId);
+		await key("z", ["meta"]); await sleep(300); await settle();
+		const undone = byId(notesId);
+
+		// A node moved by hand goes back on Mod+Shift+L; a pinned one stays.
+		const c = canvas();
+		const papers = c.nodes.get(boxes()["Papers"].id);
+		const papersAt = { x: papers.x, y: papers.y };
+		papers.moveTo({ x: papers.x + 400, y: papers.y + 300 }); c.requestSave();
+		select("Papers"); await key("l", ["meta", "shift"]); await settle();
+		const relaidPapers = boxes()["Papers"];
+		app.commands.executeCommandById("canvas-mindmap:toggle-pin");
+		papers.moveTo({ x: papers.x + 400, y: papers.y + 300 }); c.requestSave();
+		const pinnedAt = { x: papers.x, y: papers.y };
+		select("Ship"); await key("Tab"); await type("Launch"); await key("Escape"); await settle();
+		const afterPinned = boxes();
+
+		// Change the layout through the command's picker.
+		app.commands.executeCommandById("canvas-mindmap:change-layout");
+		await sleep(150); await type("down"); await sleep(100); await key("Enter"); await settle();
+		const down = boxes();
+		const downOverlaps = overlaps();
+		const downLayout = state().top?.layout;
+		await key("z", ["meta"]); await sleep(300); await settle();
+		const undoneLayout = { layout: state().top?.layout, boxes: boxes() };
+
+		await sleep(2500);
+		return JSON.stringify({ ok: true, file, root0, emptyNode, built, builtOverlaps, edited, undone, papersAt, relaidPapers, pinnedAt, afterPinned, down, downOverlaps, downLayout, undoneLayout });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		await mmE2E.end();
+	}
+})()`;
+const lay = JSON.parse(evalInApp(layoutScenario, 120000));
+if (!lay.ok) {
+	console.error(lay.error);
+	cleanUp();
+	process.exit(1);
+}
+{
+	const b = lay.built;
+	const right = (parent, child) => b[child].x === b[parent].x + b[parent].width + 80;
+	const leftOf = (parent, child) => b[child].x + b[child].width === b[parent].x - 80;
+	const long = "Interviews with a long title that has to wrap onto a second line in its node";
+	const d = lay.down;
+	checks.push(
+		["layout: the root never moved", b.Plan.x === lay.root0.x && b.Plan.y === lay.root0.y && lay.afterPinned.Plan.x === lay.root0.x, { root0: lay.root0, now: b.Plan }],
+		["layout: no overlapping nodes", lay.builtOverlaps.length === 0, lay.builtOverlaps],
+		["layout: children start one level gap after their parent", right("Plan", "Research") && right("Research", "Papers") && right("Research", "Notes"), b],
+		["layout: balanced puts the second branch on the left", leftOf("Plan", "Build") && leftOf("Build", "Prototype"), b],
+		["layout: siblings stack in order", b.Papers.y < b[long].y && b[long].y < b.Notes.y && b.Notes.y - (b[long].y + b[long].height) === 20, b],
+		["auto-fit: a short text shrinks its node", b.Papers.width < 160 && b.Papers.width >= 40, b.Papers],
+		["auto-fit: a long text wraps at the maximum width", b[long].width <= 360 && b[long].width > 200 && b[long].height > b.Papers.height, b[long]],
+		["auto-fit: an empty node is as high as a one-line node", lay.emptyNode && lay.emptyNode.height === b.Ship.height && lay.emptyNode.width >= 80, { empty: lay.emptyNode, ship: b.Ship }],
+		["auto-fit: editing grows the node", lay.edited && lay.edited.width > lay.undone.width, { edited: lay.edited, undone: lay.undone }],
+		["undo: one Cmd+Z reverts the text and its refit", lay.undone && lay.undone.width === b.Notes.width && lay.undone.y === b.Notes.y, { undone: lay.undone, built: b.Notes }],
+		["Mod+Shift+L puts a moved node back", lay.relaidPapers.x === lay.papersAt.x && lay.relaidPapers.y === lay.papersAt.y, { was: lay.papersAt, now: lay.relaidPapers }],
+		["a pinned node keeps its place through layout", lay.afterPinned.Papers.x === lay.pinnedAt.x && lay.afterPinned.Papers.y === lay.pinnedAt.y && lay.afterPinned.Papers.mindmap?.pinned === true, lay.afterPinned.Papers],
+		["Change layout to down: children below their parent, no overlaps", lay.downLayout === "down" && d.Research.y === d.Plan.y + d.Plan.height + 80 && lay.downOverlaps.length === 0, { downOverlaps: lay.downOverlaps, d }],
+		["one Cmd+Z undoes the layout change", lay.undoneLayout.layout === "balanced" && lay.undoneLayout.boxes.Research.x === lay.afterPinned.Research.x, lay.undoneLayout],
+	);
+}
+
 // An ordinary canvas is left alone until it is converted.
 const plain = {
 	nodes: [

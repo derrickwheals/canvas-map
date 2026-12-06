@@ -1,21 +1,29 @@
 import { normalizePath, Notice, Platform, Plugin, type TFile } from "obsidian";
+import { AutoLayout } from "./adapter/auto-layout";
 import {
 	activeCanvas,
 	applyPatch,
 	focusNode,
 	interceptScope,
 	isMindmapCanvas,
+	onEditingEnd,
+	openCanvases,
 	readData,
+	selectedNode,
 	settleHistory,
 	type InternalCanvas,
 } from "./adapter/canvas-bridge";
 import { Controller } from "./adapter/controller";
 import { KeyboardHandler } from "./adapter/keyboard";
-import { diffCanvas } from "./core/diff";
+import { Sizer } from "./adapter/measure";
+import { diffCanvas, isEmptyPatch } from "./core/diff";
 import { ACTIONS } from "./core/keymap";
-import { buildForest, type Issue } from "./core/model";
-import { convertToMindmap, newMindmap } from "./core/ops";
-import { loadSettings, type MindmapSettings } from "./settings";
+import { layoutCanvas, type Spacing } from "./core/layout";
+import { buildForest, layoutOf, subtreeIds, type Issue } from "./core/model";
+import { convertToMindmap, newMindmap, normalize, setLayout } from "./core/ops";
+import type { CanvasData, LayoutMode } from "./core/types";
+import { loadSettings, MIN_NODE_WIDTH, type MindmapSettings } from "./settings";
+import { LayoutPicker } from "./ui/layout-picker";
 import { MindmapSettingTab } from "./ui/settings-tab";
 
 /** Issues worth telling the user about when a mind map is opened (proposal sections 2.1 and 7). */
@@ -23,7 +31,13 @@ const NOTICE_KINDS = new Set<Issue["kind"]>(["group", "group-edge", "multiple-pa
 
 export default class CanvasMindmapPlugin extends Plugin {
 	override settings: MindmapSettings = loadSettings(undefined);
-	private readonly controller = new Controller();
+	readonly sizer = new Sizer(() =>
+		this.settings.autoFit ? { minWidth: MIN_NODE_WIDTH, maxWidth: this.settings.maxNodeWidth } : null,
+	);
+	private readonly spacing = (): Partial<Spacing> => ({ levelGap: this.settings.levelGap, siblingGap: this.settings.siblingGap });
+	private readonly controller = new Controller({ sizer: this.sizer, spacing: this.spacing });
+	private readonly autoLayout = new AutoLayout({ sizer: this.sizer, spacing: this.spacing });
+	private editingHooked = false;
 	/** Files whose issues have been reported this session, so the notice isn't repeated. */
 	private readonly reported = new Set<string>();
 
@@ -55,12 +69,17 @@ export default class CanvasMindmapPlugin extends Plugin {
 				intercepted.add(scope);
 				this.register(interceptScope(scope, keyboard.handle));
 			}
+			this.hookEditingEnd();
 		};
 		this.app.workspace.onLayoutReady(interceptCanvasViews);
 		this.registerEvent(this.app.workspace.on("layout-change", interceptCanvasViews));
 		this.registerEvent(this.app.workspace.on("active-leaf-change", interceptCanvasViews));
 
+		// Text is measured by what it renders as, so a theme or font change invalidates the cache.
+		this.registerEvent(this.app.workspace.on("css-change", () => this.sizer.clear()));
+
 		this.registerNodeCommands();
+		this.registerLayoutCommands();
 		this.addCommand({ id: "new-mindmap", name: "New mind map", callback: () => void this.createMindmap() });
 		this.addCommand({
 			id: "convert-canvas",
@@ -98,6 +117,88 @@ export default class CanvasMindmapPlugin extends Plugin {
 		}
 	}
 
+	/** The node prototype is only reachable from a live node, so hook it once a canvas has one. */
+	private hookEditingEnd(): void {
+		if (this.editingHooked) return;
+		for (const canvas of openCanvases(this.app)) {
+			const sample = canvas.nodes.values().next().value;
+			if (!sample) continue;
+			this.register(onEditingEnd(sample, this.autoLayout.onEditingEnd));
+			this.editingHooked = true;
+			return;
+		}
+	}
+
+	/** The active mind-map canvas, if it can be edited. */
+	private editableMindmap(): InternalCanvas | null {
+		const canvas = activeCanvas(this.app);
+		return canvas && !canvas.readonly && isMindmapCanvas(canvas) ? canvas : null;
+	}
+
+	/**
+	 * Change the canvas with a pure function, then lay out the given trees (all by default), as one
+	 * undo step. Returns false if nothing changed.
+	 */
+	private change(canvas: InternalCanvas, edit: (data: CanvasData) => CanvasData, roots?: string[]): boolean {
+		settleHistory(canvas);
+		const data = readData(canvas);
+		const changed = edit(data);
+		const forest = buildForest(changed);
+		const trees = roots ?? forest.roots;
+		const ids = trees.flatMap((r) => (forest.nodes.has(r) ? subtreeIds(forest, r) : []));
+		const sizes = this.sizer.sizes(canvas, ids);
+		const laid = layoutCanvas(changed, { roots: trees, sizes, spacing: this.spacing() }).data;
+		const patch = diffCanvas(data, laid);
+		if (isEmptyPatch(patch)) return false;
+		applyPatch(canvas, patch);
+		return true;
+	}
+
+	private registerLayoutCommands(): void {
+		this.addCommand({
+			id: "change-layout",
+			name: "Change layout of this mind map",
+			checkCallback: (checking) => {
+				const canvas = this.editableMindmap();
+				if (!canvas) return false;
+				if (!checking) {
+					const current = layoutOf(readData(canvas));
+					new LayoutPicker(this.app, current, (layout) => {
+						this.change(canvas, (d) => setLayout(normalize(d).data, layout).data);
+					}).open();
+				}
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "change-tree-layout",
+			name: "Change layout of the selected tree",
+			checkCallback: (checking) => {
+				const canvas = this.editableMindmap();
+				const node = canvas && selectedNode(canvas);
+				if (!canvas || !node) return false;
+				const tree = buildForest(readData(canvas)).nodes.get(node.id);
+				if (!tree) return false;
+				if (!checking) {
+					new LayoutPicker(this.app, tree.layout, (layout: LayoutMode) => {
+						this.change(canvas, (d) => setLayout(normalize(d).data, layout, { root: tree.root }).data, [tree.root]);
+					}).open();
+				}
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "layout-canvas",
+			name: "Lay out every tree in this mind map",
+			checkCallback: (checking) => {
+				const canvas = this.editableMindmap();
+				if (!canvas) return false;
+				if (!checking) this.change(canvas, (d) => normalize(d).data);
+				return true;
+			},
+		});
+	}
+
 	private async createMindmap(): Promise<void> {
 		const active = this.app.workspace.getActiveFile();
 		const folder = this.app.fileManager.getNewFileParent(active?.path ?? "");
@@ -105,7 +206,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 		let path = normalizePath(`${base}Mind map.canvas`);
 		for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base}Mind map ${i}.canvas`);
 
-		const { data, focus } = newMindmap();
+		const { data, focus } = newMindmap({ layout: this.settings.defaultLayout });
 		const file = await this.app.vault.create(path, JSON.stringify(data, null, "\t"));
 		const leaf = this.app.workspace.getLeaf(false);
 		await leaf.openFile(file, { active: true });
@@ -125,16 +226,15 @@ export default class CanvasMindmapPlugin extends Plugin {
 	}
 
 	private convert(canvas: InternalCanvas): void {
-		settleHistory(canvas);
-		const data = readData(canvas);
-		const result = convertToMindmap(data);
+		const result = convertToMindmap(readData(canvas), { layout: this.settings.defaultLayout });
 		if (!result.ok) {
 			const shown = result.issues.slice(0, 3).map((i) => `• ${i.message}`);
 			const more = result.issues.length > 3 ? [`…and ${result.issues.length - 3} more.`] : [];
 			new Notice(["This canvas isn't a clean set of trees, so it can't be converted:", ...shown, ...more].join("\n"), 10000);
 			return;
 		}
-		applyPatch(canvas, diffCanvas(data, result.data));
+		// Converted and laid out once, as one undo step.
+		this.change(canvas, () => result.data);
 		new Notice("Converted to a mind map.");
 	}
 

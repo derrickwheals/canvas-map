@@ -6,7 +6,8 @@
 import { canActOn, runAction } from "../core/actions";
 import { diffCanvas, isEmptyPatch } from "../core/diff";
 import type { ActionId } from "../core/keymap";
-import { buildForest } from "../core/model";
+import type { Spacing } from "../core/layout";
+import { buildForest, subtreeIds } from "../core/model";
 import { rememberVisit, type NavMemory } from "../core/navigate";
 import {
 	applyPatch,
@@ -18,8 +19,16 @@ import {
 	type InternalCanvas,
 	type InternalNode,
 } from "./canvas-bridge";
+import type { Sizer } from "./measure";
+
+export interface ControllerOptions {
+	sizer: Sizer;
+	spacing: () => Partial<Spacing>;
+}
 
 export class Controller {
+	constructor(private readonly options: ControllerOptions) {}
+
 	/** Last-visited children, per canvas. Weak, so closed canvases are forgotten. */
 	private memories = new WeakMap<InternalCanvas, NavMemory>();
 
@@ -55,7 +64,11 @@ export class Controller {
 		// Selection may have come from a click: remember it, so the way back down leads here.
 		rememberVisit(memory, buildForest(data), node.id);
 
-		const outcome = runAction(action, data, node.id, { memory });
+
+		const forest = buildForest(data);
+		const root = forest.nodes.get(node.id)?.root;
+		const sizes = root === undefined ? undefined : this.options.sizer.sizes(canvas, subtreeIds(forest, root));
+		const outcome = runAction(action, data, node.id, { memory, sizes, spacing: this.options.spacing() });
 		if (!outcome) return false;
 		// Record committed text (or any other pending change) as its own undo step first.
 		// This changes only the history, not the data, so `data` is still current.

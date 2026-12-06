@@ -63,7 +63,6 @@ export interface OpResult {
 class Draft {
 	readonly input: CanvasData;
 	readonly data: CanvasData;
-	readonly layout: LayoutMode;
 	forest!: Forest;
 	private nodeMap = new Map<string, CanvasNode>();
 	private edgeMap = new Map<string, CanvasEdge>();
@@ -73,7 +72,6 @@ class Draft {
 	constructor(input: CanvasData, options: OpOptions) {
 		this.input = input;
 		this.data = structuredClone(input);
-		this.layout = layoutOf(this.data);
 		this.newId = options.newId ?? randomId;
 		this.reindex();
 	}
@@ -171,9 +169,10 @@ class Draft {
 
 	/** The effective side of a new or moved first-level branch under `rootId`. */
 	mainSide(rootId: string, preferred?: BranchSide | null): BranchSide | null {
-		if (this.layout === "right") return "right";
-		if (this.layout === "left") return "left";
-		if (this.layout === "down") return null;
+		const layout = this.tree(rootId).layout;
+		if (layout === "right") return "right";
+		if (layout === "left") return "left";
+		if (layout === "down") return null;
 		if (preferred) return preferred;
 		// Balanced: put it on the lighter side, by number of nodes. A tie goes right.
 		let left = 0;
@@ -186,10 +185,14 @@ class Draft {
 		return left < right ? "left" : "right";
 	}
 
-	/** Store `side` on a node that is (now) first-level, or clear it on a deeper one. */
-	storeMainSide(id: string, side: BranchSide | null, isMain: boolean): void {
+	/**
+	 * Store `side` on a node that is (now) first-level in a tree with the given layout, or clear
+	 * it on a deeper one. Outside balanced layout a stored side is kept, so switching back to
+	 * balanced restores the arrangement.
+	 */
+	storeMainSide(id: string, side: BranchSide | null, isMain: boolean, layout: LayoutMode): void {
 		if (!isMain) this.setMeta(id, "side", undefined);
-		else if (this.layout === "balanced" && side) this.setMeta(id, "side", side);
+		else if (layout === "balanced" && side) this.setMeta(id, "side", side);
 	}
 
 	/**
@@ -201,7 +204,7 @@ class Draft {
 		for (const nodeId of subtreeIds(this.forest, id)) {
 			const tree = this.tree(nodeId);
 			if (nodeId !== id) this.setMeta(nodeId, "side", undefined);
-			if (tree.parentEdge !== null) Object.assign(this.edge(tree.parentEdge), treeEdgeSides(this.layout, tree.side));
+			if (tree.parentEdge !== null) Object.assign(this.edge(tree.parentEdge), treeEdgeSides(tree.layout, tree.side));
 		}
 	}
 
@@ -244,7 +247,7 @@ function provisionalPosition(
 	const next = after === undefined ? undefined : d.node(after);
 	const { levelGap, siblingGap } = DEFAULTS;
 
-	if (d.layout === "down") {
+	if (d.tree(parentId).layout === "down") {
 		const y = parent.y + parent.height + levelGap;
 		if (prev) return { x: prev.x + prev.width + siblingGap, y: prev.y };
 		if (next) return { x: next.x - siblingGap - width, y: next.y };
@@ -275,13 +278,13 @@ function insertNewNode(d: Draft, parentId: string, index: number | undefined, te
 
 	const id = d.freshId();
 	const mindmap: NodeMindmap = {};
-	if (isMain && d.layout === "balanced" && side) mindmap.side = side;
+	if (isMain && parent.layout === "balanced" && side) mindmap.side = side;
 	d.addNode({ id, type: "text", text, x, y, width, height, mindmap });
 	d.addEdge({
 		id: d.freshId(),
 		fromNode: parentId,
 		toNode: id,
-		...treeEdgeSides(d.layout, side),
+		...treeEdgeSides(parent.layout, side),
 		toEnd: "none",
 		mindmap: { tree: true },
 	});
@@ -327,7 +330,7 @@ export function duplicateSubtree(data: CanvasData, nodeId: string, options: OpOp
 	const bottom = Math.max(...nodes.map((n) => n.y + n.height));
 	const left = Math.min(...nodes.map((n) => n.x));
 	const right = Math.max(...nodes.map((n) => n.x + n.width));
-	const [dx, dy] = d.layout === "down" ? [right - left + DEFAULTS.siblingGap, 0] : [0, bottom - top + DEFAULTS.siblingGap];
+	const [dx, dy] = tree.layout === "down" ? [right - left + DEFAULTS.siblingGap, 0] : [0, bottom - top + DEFAULTS.siblingGap];
 
 	for (const node of nodes) {
 		d.addNode({ ...structuredClone(node), id: copyOf.get(node.id) as string, x: node.x + dx, y: node.y + dy });
@@ -395,7 +398,7 @@ export function promote(data: CanvasData, nodeId: string, options: OpOptions = {
 
 	d.edge(tree.parentEdge).fromNode = grandparentId;
 	d.setEdgeMeta(tree.parentEdge, "tree", true);
-	d.storeMainSide(nodeId, parent.side, grandparent.depth === 0);
+	d.storeMainSide(nodeId, parent.side, grandparent.depth === 0, grandparent.layout);
 	d.writeOrders(oldSiblings);
 	d.writeOrders(newSiblings);
 	d.reindex();
@@ -420,7 +423,7 @@ export function demote(data: CanvasData, nodeId: string, options: OpOptions = {}
 	const newSiblings = [...d.tree(newParentId).children, nodeId];
 	d.edge(tree.parentEdge).fromNode = newParentId;
 	d.setEdgeMeta(tree.parentEdge, "tree", true);
-	d.storeMainSide(nodeId, null, false);
+	d.storeMainSide(nodeId, null, false, tree.layout);
 	d.expand(newParentId);
 	d.writeOrders(oldSiblings);
 	d.writeOrders(newSiblings);
@@ -493,14 +496,79 @@ export function reparent(
 	} else {
 		d.addEdge({ id: d.freshId(), fromNode: newParentId, toNode: nodeId, toEnd: "none", mindmap: { tree: true } });
 	}
+	// No longer a root: drop the root mark and any per-tree layout.
 	d.setMeta(nodeId, "role", undefined);
-	d.storeMainSide(nodeId, side, isMain);
+	d.setMeta(nodeId, "layout", undefined);
+	d.storeMainSide(nodeId, side, isMain, newParent.layout);
 	d.expand(newParentId);
 	d.writeOrders(siblings);
 	d.reindex();
 	d.settleMovedSubtree(nodeId);
 	d.expandIfLeaf(tree.parent);
 	return d.result(nodeId);
+}
+
+/**
+ * Pin a node where it is, or unpin it. Layout keeps a pinned node's position and lays out its
+ * subtree from there. A root always keeps its position, so pinning one does nothing.
+ */
+export function togglePin(data: CanvasData, nodeId: string, options: OpOptions = {}): OpResult {
+	const d = new Draft(data, options);
+	const tree = d.tree(nodeId);
+	if (tree.parent !== null) d.setMeta(nodeId, "pinned", d.node(nodeId).mindmap?.pinned === true ? undefined : true);
+	return d.result(nodeId);
+}
+
+/**
+ * Change the layout of the whole canvas, or of one tree (`root`). A tree's own layout is cleared
+ * when it matches the canvas's. Trees that end up balanced give each first-level node without a
+ * stored side one, filling the lighter side first; stored sides are kept, so switching away from
+ * balanced and back restores the arrangement. Tree edge sides follow the new layout.
+ */
+export function setLayout(data: CanvasData, layout: LayoutMode, options: OpOptions & { root?: string } = {}): OpResult {
+	const d = new Draft(data, options);
+	const canvasLayout = layoutOf(d.data);
+	if (options.root !== undefined) {
+		const root = d.tree(options.root);
+		if (root.parent !== null) return d.result(options.root);
+		d.setMeta(options.root, "layout", layout === canvasLayout ? undefined : layout);
+	} else {
+		d.data.mindmap = { ...d.data.mindmap, version: 1, layout };
+		// A tree whose own layout now matches the canvas's no longer needs it.
+		for (const root of d.forest.roots) if (d.node(root).mindmap?.layout === layout) d.setMeta(root, "layout", undefined);
+	}
+	d.reindex();
+
+	const roots = options.root !== undefined ? [options.root] : d.forest.roots;
+	for (const rootId of roots) {
+		const root = d.tree(rootId);
+		if (root.layout === "balanced") {
+			let left = 0;
+			let right = 0;
+			const unsided: string[] = [];
+			for (const child of root.children) {
+				const stored = d.node(child).mindmap?.side;
+				const size = subtreeIds(d.forest, child).length;
+				if (stored === "left") left += size;
+				else if (stored === "right") right += size;
+				else unsided.push(child);
+			}
+			for (const child of unsided) {
+				const side: BranchSide = left < right ? "left" : "right";
+				d.setMeta(child, "side", side);
+				if (side === "left") left += subtreeIds(d.forest, child).length;
+				else right += subtreeIds(d.forest, child).length;
+			}
+		}
+	}
+	d.reindex();
+	for (const rootId of roots) {
+		for (const id of subtreeIds(d.forest, rootId)) {
+			const tree = d.tree(id);
+			if (tree.parentEdge !== null) Object.assign(d.edge(tree.parentEdge), treeEdgeSides(tree.layout, tree.side));
+		}
+	}
+	return d.result(options.root ?? null);
 }
 
 /** Cmd/Ctrl+.: fold or unfold the node's children. Does nothing on a leaf. */
@@ -536,14 +604,15 @@ export function normalize(data: CanvasData, options: OpOptions = {}): OpResult &
 		if (treeEdges.has(edge.id)) {
 			d.setEdgeMeta(edge.id, "tree", true);
 			edge.toEnd = "none";
-			Object.assign(edge, treeEdgeSides(d.layout, d.tree(edge.toNode).side));
+			const child = d.tree(edge.toNode);
+			Object.assign(edge, treeEdgeSides(child.layout, child.side));
 		} else if (relations.has(edge.id)) {
 			d.setEdgeMeta(edge.id, "tree", false);
 		}
 	}
 	for (const tree of forest.nodes.values()) {
 		d.writeOrders(tree.children);
-		if (tree.depth === 1) d.storeMainSide(tree.id, tree.side, true);
+		if (tree.depth === 1) d.storeMainSide(tree.id, tree.side, true, tree.layout);
 		else d.setMeta(tree.id, "side", undefined);
 		if (tree.children.length === 0) d.setMeta(tree.id, "collapsed", undefined);
 	}

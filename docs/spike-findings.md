@@ -79,6 +79,28 @@ Observed while building the real keyboard layer, in the running app, with real k
 - `Plugin` has a `settings?: unknown` member since 1.13. A subclass has to redeclare it with `override` and its own type.
 - Pressing Enter on a selected node in an ordinary canvas didn't start editing under CDP even with the plugin disabled. So whether Obsidian has a native Enter-to-edit that the plugin replaces is still unconfirmed.
 
+## Found in phase 3 (Obsidian 1.16.0)
+
+Observed while building layout and auto-fit, in the running app.
+
+### Measuring a text node
+
+- A text node's rendered Markdown is `node.child.previewMode.renderer.previewEl`. Obsidian's own double-click-to-fit (`onResizeDblclick`) sets that element's height to `1px` and reads `scrollHeight` for the text's height, and binary-searches the width with `resize()` and `render()`. The plugin does the same, but sets the node element's inline width (and `--canvas-node-width`) directly and restores it within the same task, so nothing is painted and the node isn't changed.
+- The renderer pins `min-height` on `.markdown-preview-sizer` to the height of its last render. Left in place, it hides any rewrapping, so a long text measured at 57px wide and 1466px high. Clear it while measuring.
+- Offset and scroll sizes ignore the canvas zoom, so measuring works at any zoom.
+
+### Resizing through `importData`
+
+- A size change through `importData` updates the node, but the text renderer keeps the section heights it worked out for the old width (`renderer.renderedWidth` stays at the old value). The text then overflows its node and the preview scrolls, which shows as a blank or half-empty node. `node.render()` only tells the renderer when `resizeDirty` is set, and `importData` doesn't set it.
+- Calling `renderer.onResize()` straight after `importData` is too early: the canvas applies the new size to the DOM in an animation frame. Calling it in a frame requested after the import works, because that frame runs after the canvas's. The bridge does this, and resets the preview's `scrollTop`.
+
+### When editing ends
+
+- While text is typed, the canvas calls `requestSave()` on each change. When editing ends (`blur()`), it doesn't call it again.
+- Ending the edit calls `setIsEditing(false)`, which lives on the prototype shared by every canvas node. The plugin wraps it to learn that an edit ended, whether by a key or a click elsewhere.
+- Straight after `blur()`, the rendered text can still show the old text. It catches up by the next animation frame. The re-fit waits two frames.
+- To join that re-fit to the latest undo step: if `history.data[current]` already equals the canvas's data, apply the patch, call `requestSave()`, then `requestPushHistory.cancel()`, and replace `history.data[current]` with `getData()`. If changes are still waiting to be recorded (typed less than 250 ms ago), record them and the re-fit as one new step instead. Either way one Cmd+Z reverses the edit and its re-fit, which the e2e run checks.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.
