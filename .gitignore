@@ -24,3 +24,5 @@ test-vault/.obsidian/plugins/*/main.js
 
 ### Obsidian test vault: per-user UI state
 test-vault/.obsidian/workspace*.json
+# Plugin settings saved while testing
+test-vault/.obsidian/plugins/*/data.json

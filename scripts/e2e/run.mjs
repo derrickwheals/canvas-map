@@ -1,0 +1,205 @@
+#!/usr/bin/env node
+// End-to-end check of phase 2's exit criterion in the running app: build a 3-level mind map
+// entirely from the keyboard. Needs Obsidian running with test-vault open and the plugin built
+// (`npm run build`). Keys are real key events sent through the Chrome DevTools Protocol.
+//
+//   node scripts/e2e/run.mjs
+//
+// The Obsidian window doesn't need to be in front: for the run, background throttling is switched
+// off (so the canvas keeps rendering while covered) and focus is emulated; both are restored after.
+// Files the run creates are deleted at the end, pass or fail. Pass --keep to keep the mind map.
+
+import { execFileSync } from "node:child_process";
+import { readFileSync, unlinkSync, existsSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const vaultDir = join(here, "../../test-vault");
+
+function evalInApp(code, timeout = 60000) {
+	const out = execFileSync("obsidian", ["vault=test-vault", "eval", `code=${code}`], { encoding: "utf8", timeout });
+	const value = out.trim().replace(/^=> /, "");
+	if (value.startsWith("Error")) throw new Error(value);
+	return value;
+}
+
+execFileSync("obsidian", ["vault=test-vault", "plugin:reload", "id=canvas-mindmap"], { encoding: "utf8", timeout: 30000 });
+evalInApp(readFileSync(join(here, "driver.js"), "utf8"));
+
+const listFiles = () => JSON.parse(evalInApp("JSON.stringify(app.vault.getFiles().map((f) => f.path))"));
+const filesBefore = new Set(listFiles());
+/** Delete files created during the run (except `keep`), closing any leaf showing them. */
+function cleanUp(keep = []) {
+	const created = listFiles().filter((p) => !filesBefore.has(p) && !keep.includes(p));
+	if (created.length === 0) return;
+	evalInApp(`(async () => {
+		for (const path of ${JSON.stringify(created)}) {
+			for (const leaf of app.workspace.getLeavesOfType("canvas")) if (leaf.view.file?.path === path) leaf.detach();
+			const f = app.vault.getAbstractFileByPath(path);
+			if (f) await app.vault.delete(f);
+		}
+		return "cleaned";
+	})()`);
+}
+
+const scenario = `(async () => {
+	const { key, type, state, outline, sleep, editorReady } = mmE2E;
+	await mmE2E.begin();
+	const log = [];
+	const snap = (label) => { const s = state(); log.push({ label, selected: s.selectedText, editing: s.editing, history: s.history }); return s; };
+	try {
+		app.commands.executeCommandById("canvas-mindmap:new-mindmap");
+		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+		const file = state().file;
+		snap("new map");
+
+		await type("Project");
+		await key("Tab"); await type("Research");
+		await key("Tab"); await type("Papers");
+		await key("Enter"); await type("Interviews");
+		await key("Escape"); snap("after Esc");
+		await key("ArrowLeft"); snap("left to Research");
+		await key("ArrowLeft"); snap("left to root");
+		await key("Tab"); await type("Build");
+		await key("Escape");
+		await key("ArrowRight"); snap("Build is on the left: right to root");
+		await key("ArrowRight"); snap("right to Research");
+		await key("ArrowRight"); snap("right to remembered child");
+		await key("Enter", ["shift"]); await type("Notes");
+		await key("Escape");
+		const built = outline();
+
+		// More of section 4.1 on the finished map.
+		await key("F2"); const f2 = snap("F2 edits");
+		await key("Escape");
+		await key("ArrowUp", ["meta"]); const movedUp = outline();
+		await key("ArrowDown", ["meta"]);
+		await key("ArrowUp"); snap("up to Papers");
+		await key("Tab", ["shift"]); const promoted = outline();
+		await key("z", ["meta"]); await sleep(300); const afterUndo = outline();
+		await key("ArrowLeft"); snap("select Research");
+		await key("d", ["meta"]); const duplicated = outline();
+		await key("Backspace"); const deleted = outline(); snap("after delete");
+		await key("z", ["meta"]); await sleep(300); const restored = outline();
+
+		// Space edits (acted on at keyup, so Space-drag panning still works).
+		await key("ArrowRight"); snap("select Papers");
+		await key(" "); const space = snap("Space edits");
+		// Shift+Enter is a newline; Enter commits and adds a sibling.
+		await key("Escape");
+		await key("Enter"); await type("Line 1"); await key("Enter", ["shift"]); await type("Line 2");
+		const multiline = state().selectedText;
+		await key("Enter"); await key("Escape");
+		const beforeUndo = outline();
+		// One undo removes only the empty sibling; the committed text is its own step.
+		await key("z", ["meta"]); await sleep(300);
+		const undoSibling = outline();
+
+		await sleep(2500); // let the view's debounced save write the file
+		return JSON.stringify({ ok: true, file, built, f2Editing: f2.editing, movedUp, promoted, afterUndo, duplicated, deleted, restored, spaceEditing: space.editing, multiline, beforeUndo, undoSibling, log });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e), log });
+	} finally {
+		await mmE2E.end();
+	}
+})()`;
+
+const result = JSON.parse(evalInApp(scenario, 120000));
+if (!result.ok) {
+	console.error(result.error, result.log);
+	cleanUp();
+	process.exit(1);
+}
+
+const expectBuilt = ["Project", "  Research", "    Papers", "    Notes", "    Interviews", "  Build <"].join("\n");
+const checks = [
+	["3-level map built from the keyboard", result.built === expectBuilt, result.built],
+	["F2 starts editing", result.f2Editing === true, result.f2Editing],
+	["Mod+Up moves Notes above Papers", result.movedUp.includes("    Notes\n    Papers"), result.movedUp],
+	["Shift+Tab promotes Papers to a main branch", /^ {2}Papers$/m.test(result.promoted), result.promoted],
+	["one Cmd+Z undoes the promote", result.afterUndo === expectBuilt, result.afterUndo],
+	["Mod+D duplicates the Research subtree", (result.duplicated.match(/^ {2}Research/gm) ?? []).length === 2, result.duplicated],
+	["Backspace deletes the copy and its subtree", result.deleted === expectBuilt, result.deleted],
+	["one Cmd+Z restores the deleted subtree", (result.restored.match(/^ {2}Research/gm) ?? []).length === 2, result.restored],
+	["Space starts editing", result.spaceEditing === true, result.spaceEditing],
+	["Shift+Enter adds a line while editing", result.multiline === "Line 1\nLine 2", result.multiline],
+	["Enter while editing commits and adds a sibling", /^ {4}Line 1\nLine 2\n {4}\(empty\)$/m.test(result.beforeUndo), result.beforeUndo],
+	[
+		"Cmd+Z after that removes the sibling and keeps the text",
+		/^ {4}Line 1\nLine 2$/m.test(result.undoSibling) && !result.undoSibling.includes("(empty)"),
+		result.undoSibling,
+	],
+];
+
+// An ordinary canvas is left alone until it is converted.
+const plain = {
+	nodes: [
+		{ id: "p", type: "text", text: "Parent", x: 0, y: 0, width: 160, height: 50 },
+		{ id: "c", type: "text", text: "Child", x: 260, y: 0, width: 160, height: 50 },
+	],
+	edges: [{ id: "pc", fromNode: "p", toNode: "c" }],
+};
+const plainScenario = `(async () => {
+	const { key, state, sleep, canvas } = mmE2E;
+	await mmE2E.begin();
+	try {
+		const file = await app.vault.create("E2E plain.canvas", ${JSON.stringify(JSON.stringify(plain))});
+		await app.workspace.getLeaf(false).openFile(file, { active: true });
+		for (let i = 0; i < 40 && !canvas()?.nodes.has("p"); i++) await sleep(25);
+		const c = canvas();
+		c.selectOnly(c.nodes.get("p"));
+		c.wrapperEl.focus();
+		await key("Tab");
+		const plainTab = state().nodes.length;
+		await key("Enter");
+		const plainEnter = state().nodes.length;
+		const commandAvailable = app.commands.executeCommandById("canvas-mindmap:convert-canvas");
+		await sleep(100);
+		const converted = state();
+		c.selectOnly(c.nodes.get("c"));
+		c.wrapperEl.focus();
+		await key("Tab");
+		const afterTab = state().nodes.length;
+		await key("Escape");
+		return JSON.stringify({ ok: true, plainTab, plainEnter, commandAvailable, top: converted.top, edges: converted.edges, afterTab });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		await mmE2E.end();
+		app.workspace.activeLeaf.detach();
+		const f = app.vault.getAbstractFileByPath("E2E plain.canvas");
+		if (f) await app.vault.delete(f);
+	}
+})()`;
+const plainResult = JSON.parse(evalInApp(plainScenario, 60000));
+if (!plainResult.ok) {
+	console.error(plainResult.error);
+	cleanUp();
+	process.exit(1);
+}
+checks.push(
+	["ordinary canvas: Tab does nothing", plainResult.plainTab === 2, plainResult.plainTab],
+	["ordinary canvas: Enter adds nothing", plainResult.plainEnter === 2, plainResult.plainEnter],
+	[
+		"convert command marks the canvas and its tree edge",
+		plainResult.commandAvailable === true && plainResult.top?.version === 1 && plainResult.edges[0]?.mindmap?.tree === true,
+		plainResult,
+	],
+	["converted canvas: Tab adds a child", plainResult.afterTab === 3, plainResult.afterTab],
+);
+
+const saved = JSON.parse(readFileSync(join(vaultDir, result.file), "utf8"));
+checks.push(["file on disk has the mindmap marks", !!saved.mindmap && saved.edges.every((e) => e.mindmap?.tree === true), saved.mindmap]);
+
+let failed = 0;
+for (const [name, pass, detail] of checks) {
+	console.log(`${pass ? "PASS" : "FAIL"}  ${name}`);
+	if (!pass) {
+		failed++;
+		console.log(String(typeof detail === "string" ? detail : JSON.stringify(detail)).replace(/^/gm, "      "));
+	}
+}
+if (process.argv.includes("--verbose") || failed) console.log(JSON.stringify(result.log, null, 1));
+cleanUp(process.argv.includes("--keep") ? [result.file] : []);
+process.exit(failed ? 1 : 0);

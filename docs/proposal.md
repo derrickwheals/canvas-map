@@ -76,9 +76,13 @@ src/
       themes.ts         # built-in themes and palettes
       bake.ts           # resolved style -> JSON Canvas color fields
     diff.ts             # old CanvasData + new CanvasData -> minimal patch (moved/added/removed)
+    keymap.ts           # actions, default bindings, parsing and matching key combos
+    navigate.ts         # arrow-key navigation, with last-visited child memory
+    actions.ts          # action + data + selected node -> new data, focus, start editing?
   adapter/              # the only code that touches Obsidian canvas internals
     canvas-bridge.ts    # find the active canvas, read data, apply patch, select, start editing, history
-    keyboard.ts         # keydown interception on the canvas container
+    controller.ts       # one action: read, run, diff, apply as one undo step, focus
+    keyboard.ts         # keydown interception (keymap scopes, window fallback)
     dom-decorator.ts    # adds data-mm-* attributes and classes to node/edge elements
   ui/
     settings-tab.ts     # key bindings, default theme, layout spacing
@@ -93,17 +97,17 @@ Every user action runs the same loop: **read** the canvas data, apply a **pure o
 
 Obsidian has no public canvas editing API. Existing plugins (Canvas Mindmap, Advanced Canvas) reach the internal `Canvas` object through `view.canvas` and patch it with `monkey-around`. The bridge wraps exactly the surface we need:
 
-Confirmed in the phase 0 spike on Obsidian 1.15.1 (see `docs/spike-findings.md`):
+Confirmed in the phase 0 spike on Obsidian 1.15.1 and in phase 2 on 1.16.0 (see `docs/spike-findings.md`):
 
 | Need | Internal surface |
 |---|---|
 | Read state | `canvas.getData()`. Extension keys are in `node.unknownData` / `edge.unknownData`, and top-level ones in `canvas.data`. |
 | Apply a patch (create, move, restyle) | `canvas.importData({ nodes, edges }, false)`: upserts by id and leaves everything else alone |
 | Remove | `canvas.removeNode(node)` / `canvas.removeEdge(edge)` |
-| Selection and editing | `canvas.selectOnly(node)`, `node.startEditing()` (deferred one tick), `node.blur()` to end editing |
-| Undo grouping | `canvas.requestSave()` alone. It pushes history through a debounced `requestPushHistory`. **Never** call `pushHistory` as well, because that records a duplicate step. |
+| Selection and editing | `canvas.selectOnly(node)`, `node.startEditing()` (deferred one tick, and retried until the node has rendered), `node.blur()` to end editing |
+| Undo grouping | `canvas.requestSave()` then `canvas.requestPushHistory.run()`, which records the debounced push at once. **Never** call `pushHistory` as well, because that records a duplicate step. Text committed from the editor is recorded first, as its own step. |
 | Persist | `canvas.requestSave()` |
-| Keyboard | Capture-phase `keydown` on `window`. Keys typed while editing arrive as untrusted events forwarded from the editor, so don't filter on `isTrusted`. |
+| Keyboard | A catch-all handler at the front of `app.scope` and of each canvas view's `scope`, so it runs before Obsidian's hotkeys (F2 renames the file) and the canvas's own arrow keys. A capture-phase `keydown` on `window` as a fallback. Keys typed while editing arrive as untrusted events forwarded from the editor, so don't filter on `isTrusted`. |
 | React to change | patch `canvas.requestSave` or the node change hooks, then re-decorate (still to be built) |
 
 Keep this file small and typed with our own interfaces, so an Obsidian update breaks one module, not the whole plugin. Pin a minimum Obsidian version and run a smoke test on each new release.

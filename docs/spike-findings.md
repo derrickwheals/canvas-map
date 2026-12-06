@@ -51,9 +51,37 @@ Run on 2026-12-06 against Obsidian 1.15.1 (macOS, desktop). The spike plugin is 
 - **Check which view is active by type.** `getActiveViewOfType(ItemView)` returns the file explorer when it has focus, so test for `getViewType() === "canvas"` explicitly. Only handle keys when a canvas is the active view, so Enter in the file explorer can't create nodes.
 - **Detecting a mind-map canvas** by reading the file for the top-level `mindmap` key on `file-open` works. `canvas.data.mindmap` is also available in memory and avoids the file read.
 
+## Found in phase 2 (Obsidian 1.16.0)
+
+Observed while building the real keyboard layer, in the running app, with real key events sent through the DevTools Protocol (`scripts/e2e/run.mjs`).
+
+### Obsidian's keymap runs before a plugin's window listener
+
+- Obsidian's keymap listens for `keydown` on `window` in the capture phase. It registers at startup, so it runs before any listener a plugin adds there. It passes each key to the current scope, then up the scope's `parent` chain to the root scope, `app.scope`.
+- When a scope handler claims a key, by returning `false`, the keymap calls `preventDefault()` and `stopPropagation()`. It doesn't call `stopImmediatePropagation()`, so a plugin's window listener still runs, but it sees `defaultPrevented`, and by then Obsidian has already acted.
+- Keys claimed before a plugin sees them include **F2**, a global hotkey in `app.scope` that renames the file, and the **arrow keys** (plain and with Shift) bound in the canvas view's own `scope`. The view scope also binds Mod+Z/Shift+Z/Y/A and Shift+1/2. Tab, Enter, Space, Delete/Backspace and Mod+. aren't claimed, which is why the spike's window listener worked for Tab and Enter.
+- **What works:** register a catch-all (`scope.register(null, null, fn)`) and move it to the front of the scope's internal `keys` array. Handlers run in order. A catch-all that returns `undefined` lets the key go on to the next handler, and returning `false` claims it. The plugin does this for `app.scope` and for each canvas view's `scope`, and keeps the window listener as a fallback. `app.scope` is the keymap's root scope. Its only handler was a single catch-all that dispatches the hotkeys.
+- Which scope is current depends on focus history. After some interactions an empty pushed scope sat above the root, with the view scope not in the chain at all. So intercepting only the view scope isn't enough.
+- While a node is being edited, the editor is in an iframe (`.embed-iframe`). The scope chain is the editor's scope, then the root scope. Enter, Tab and Escape aren't claimed there, so they reach the catch-all.
+
+### Editing needs a rendered node
+
+- `node.startEditing()` silently does nothing until the canvas has rendered the node: the markdown child that hosts the editor is created on render. Straight after a canvas file is opened, the first call can come too early, so the bridge retries for up to a second and stops if the selection changes.
+- The canvas renders in animation frames. When the window is covered by other windows, macOS reports the page as hidden, Chromium stops the frames, and nothing renders, so `startEditing` never takes effect. This matters only for automation. The e2e run calls `webContents.setBackgroundThrottling(false)` to keep the page rendering, and `Emulation.setFocusEmulationEnabled` because `document.hasFocus()` is false while the window isn't focused. It restores both afterwards.
+- After `startEditing`, `isEditing` is true at once, but the editor iframe takes focus about 20 ms later. Text typed in that gap is lost, which matters only to scripts.
+
+### Confirmed
+
+- `requestSave()` followed by `requestPushHistory.run()` records exactly one undo step per operation: add, promote, duplicate and delete each undo with one Cmd+Z. `run()` only fires a pending push, and `history.push` doesn't de-duplicate, so the bridge pushes the committed text first only when the state differs from the latest entry.
+- Enter while editing, then Cmd+Z, removes the new sibling and keeps the text that was typed. The text was its own step.
+- Edge `setData` rewires `fromNode`/`toNode`, so promote and reparent can go through `importData` without removing the edge.
+- `getData()` returns `{ ...canvas.data, nodes, edges }`. To change the top-level `mindmap` key, set `canvas.data.mindmap` and then call `requestSave()`. "Convert canvas to mind map" does this.
+- `Plugin` has a `settings?: unknown` member since 1.13. A subclass has to redeclare it with `override` and its own type.
+- Pressing Enter on a selected node in an ordinary canvas didn't start editing under CDP even with the plugin disabled. So whether Obsidian has a native Enter-to-edit that the plugin replaces is still unconfirmed.
+
 ## Not tested yet (needs a person at the keyboard)
 
-1. Real typing (not CDP) in a node: Tab and Enter while editing, Esc to leave editing. Esc didn't work under CDP, but focus had moved to `<body>` because of the scripting, so that result says nothing about real use.
+1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.
 2. IME composition (e.g. Japanese input): Enter that confirms a composition must not create a node. The handler checks `e.isComposing`, but this is untested.
 3. Mobile, and how the plugin behaves alongside Advanced Canvas and the Canvas Mindmap plugin.
 4. ~~How long the `requestPushHistory` debounce is.~~ 250 ms, measured in phase 1 (see Undo above).
