@@ -1,3 +1,4 @@
+import { FIT_DEFAULTS } from "./core/estimate";
 import { withDefaults, type Bindings } from "./core/keymap";
 import { DEFAULTS } from "./core/ops";
 import { DEFAULT_THEME } from "./core/style";
@@ -24,7 +25,7 @@ export interface MindmapSettings {
 	toolbar: ToolbarMode;
 }
 
-export const MIN_NODE_WIDTH = 40;
+export const MIN_NODE_WIDTH = FIT_DEFAULTS.minWidth;
 
 export const DEFAULT_SETTINGS: Omit<MindmapSettings, "bindings"> = {
 	defaultLayout: DEFAULT_LAYOUT,
@@ -32,7 +33,7 @@ export const DEFAULT_SETTINGS: Omit<MindmapSettings, "bindings"> = {
 	siblingGap: DEFAULTS.siblingGap,
 	defaultTheme: DEFAULT_THEME,
 	autoFit: true,
-	maxNodeWidth: 360,
+	maxNodeWidth: FIT_DEFAULTS.maxWidth,
 	animate: true,
 	toolbar: "mobile",
 };

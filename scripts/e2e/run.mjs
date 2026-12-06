@@ -4,13 +4,14 @@
 // (`npm run build`). Keys are real key events sent through the Chrome DevTools Protocol.
 //
 //   node scripts/e2e/run.mjs
+//   node scripts/e2e/run.mjs --calibrate   # only record test/fixtures/measured-sizes.json
 //
 // The Obsidian window doesn't need to be in front: for the run, background throttling is switched
 // off (so the canvas keeps rendering while covered) and focus is emulated; both are restored after.
 // Files the run creates are deleted at the end, pass or fail. Pass --keep to keep the mind map.
 
 import { execFileSync } from "node:child_process";
-import { readFileSync, unlinkSync, existsSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -41,6 +42,114 @@ function cleanUp(keep = []) {
 		}
 		return "cleaned";
 	})()`);
+}
+
+// Size estimation (the command-line tool has no renderer) is checked against what Obsidian measures:
+// a fixed set of labels, each as a root, a main branch, a sub-branch and a leaf of the classic theme.
+const LABELS = [
+	"Plan",
+	"A",
+	"",
+	"Research",
+	"Marketing and sales",
+	"User interviews",
+	"Q3 budget: $12,500 (draft)",
+	"WWW MMM",
+	"illicit filling",
+	"NASA API ROADMAP",
+	"Interviews with a long title that has to wrap onto a second line in its node",
+	"Compare the three pricing options against what current customers already pay, then decide which one to test first and who will own the experiment",
+	"Short line\nand a rather longer second line",
+	"One\nTwo\nThree",
+	"First paragraph\n\nSecond paragraph",
+	"**Bold decision**",
+	"Ship **the beta** by Friday",
+	"See [the spec](https://jsoncanvas.org/spec/1.0/)",
+	"[[Weekly review|Review notes]]",
+	"[[Project plan]]",
+	"Run `npm run check` first",
+	"https://github.com/obsidianmd/obsidian-releases/blob/master/community-plugins.json",
+	"# Goals",
+	"- reach 100 users\n- keep churn low",
+	"Café déjà vu: naïve résumé",
+	"東京の旅行計画と予算の確認",
+	"Launch 🚀 party 🎉",
+];
+
+function calibrate() {
+	const ROLES = ["root", "main", "sub", "leaf"];
+	const nodes = [];
+	const edges = [];
+	LABELS.forEach((text, i) => {
+		ROLES.forEach((role, depth) => {
+			const mindmapKey = depth === 0 ? { role: "root" } : { order: 0 };
+			nodes.push({ id: `${i}-${role}`, type: "text", text, x: depth * 460, y: i * 700, width: 360, height: 60, mindmap: mindmapKey });
+			if (depth > 0) edges.push({ id: `${i}-e${depth}`, fromNode: `${i}-${ROLES[depth - 1]}`, toNode: `${i}-${role}`, mindmap: { tree: true } });
+		});
+	});
+	const canvasFile = JSON.stringify({ mindmap: { version: 1, layout: "right", theme: "classic" }, nodes, edges });
+	const result = JSON.parse(evalInApp(`(async () => {
+		const { sleep, canvas } = mmE2E;
+		await mmE2E.begin();
+		const plugin = app.plugins.plugins["canvas-map"];
+		const saved = { maxNodeWidth: plugin.settings.maxNodeWidth, autoFit: plugin.settings.autoFit };
+		Object.assign(plugin.settings, { maxNodeWidth: 360, autoFit: true });
+		try {
+			const file = await app.vault.create("E2E calibrate.canvas", ${JSON.stringify(canvasFile)});
+			await app.workspace.getLeaf(false).openFile(file, { active: true });
+			await sleep(1000);
+			const c = canvas();
+			const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+			const rendered = (n) => { const r = n.child?.previewMode?.renderer; return !!r && r.lastText === r.text && !r.rendered && n.isContentMounted; };
+			const samples = [];
+			let font = "";
+			for (let i = 0; i < ${LABELS.length}; i++) {
+				const chain = ${JSON.stringify(ROLES)}.map((role) => c.nodes.get(i + "-" + role));
+				const boxes = chain.map((n) => n.getBBox());
+				c.zoomToBbox({ minX: boxes[0].minX, minY: boxes[0].minY, maxX: boxes[3].maxX, maxY: boxes[0].maxY });
+				for (let tries = 0; tries < 100 && !chain.every(rendered); tries++) await sleep(30);
+				await frame(); await sleep(60);
+				if (!chain.every(rendered)) throw new Error("not rendered: label " + i);
+				plugin.decorator.decorate(c);
+				plugin.sizer.clear();
+				const sizes = plugin.sizer.sizes(c, chain.map((n) => n.id));
+				if (sizes.size !== 4) throw new Error("not measured: label " + i);
+				chain.forEach((n, depth) => samples.push({ label: i, role: ${JSON.stringify(ROLES)}[depth], ...sizes.get(n.id) }));
+				font ||= getComputedStyle(chain[0].nodeEl.querySelector(".markdown-rendered")).fontFamily;
+			}
+			return JSON.stringify({ ok: true, samples, font, version: require("electron").ipcRenderer.sendSync("version") });
+		} catch (e) {
+			return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+		} finally {
+			Object.assign(plugin.settings, saved);
+			plugin.sizer.clear();
+			await mmE2E.end();
+		}
+	})()`, 180000));
+	if (!result.ok) {
+		console.error(result.error);
+		return false;
+	}
+	const fixture = {
+		obsidian: result.version,
+		font: result.font,
+		theme: "classic",
+		minWidth: 40,
+		maxWidth: 360,
+		labels: LABELS,
+		samples: result.samples,
+	};
+	const lines = fixture.samples.map((sample) => `\t\t${JSON.stringify(sample)}`).join(",\n");
+	const head = JSON.stringify({ ...fixture, samples: [] }, null, "\t").replace('"samples": []', () => `"samples": [\n${lines}\n\t]`);
+	writeFileSync(join(here, "../../test/fixtures/measured-sizes.json"), `${head}\n`);
+	console.log(`Recorded ${fixture.samples.length} measured sizes in test/fixtures/measured-sizes.json`);
+	return true;
+}
+
+if (process.argv.includes("--calibrate")) {
+	const ok = calibrate();
+	cleanUp();
+	process.exit(ok ? 0 : 1);
 }
 
 const scenario = `(async () => {

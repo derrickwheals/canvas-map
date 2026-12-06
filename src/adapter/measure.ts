@@ -9,6 +9,7 @@
  * Layout reads use offset and scroll sizes, which ignore the canvas zoom.
  */
 
+import { EMPTY_WIDTH } from "../core/estimate";
 import type { Size } from "../core/layout";
 import { renderedText, type InternalCanvas, type InternalNode } from "./canvas-bridge";
 
@@ -16,9 +17,6 @@ export interface FitLimits {
 	minWidth: number;
 	maxWidth: number;
 }
-
-/** The width of a node with no text: about a short word, so it is easy to see and click. */
-const EMPTY_WIDTH = 80;
 
 export function measureTextNode(node: InternalNode, limits: FitLimits): Size | null {
 	const preview = renderedText(node);
