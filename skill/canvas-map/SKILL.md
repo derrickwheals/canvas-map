@@ -31,7 +31,7 @@ If there is no Node, or none of the three works, don't write the canvas by hand.
 
 ```
 mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--force]
-mindmap outline  <map.canvas> [--node <id|text>] [--ids] [--json]
+mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
 mindmap add      <map.canvas> --under <id|text> --outline <file|->
 mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
 mindmap relayout <map.canvas> [--layout <name>] [--theme <id>]

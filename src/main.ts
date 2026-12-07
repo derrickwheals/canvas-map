@@ -30,6 +30,7 @@ import { ACTIONS } from "./core/keymap";
 import type { Spacing } from "./core/layout";
 import { buildForest, layoutOf, type Issue } from "./core/model";
 import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout } from "./core/ops";
+import { canvasOpml } from "./core/opml";
 import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
 import { place, prepare, treeNodeIds } from "./core/pipeline";
 import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
@@ -338,15 +339,42 @@ export default class CanvasMindmapPlugin extends Plugin {
 				return true;
 			},
 		});
+		this.addCommand({
+			id: "export-opml",
+			name: "Export mind map as OPML",
+			checkCallback: (checking) => {
+				const canvas = activeCanvas(this.app);
+				const file = canvas?.view.file;
+				if (!canvas || !isMindmapCanvas(canvas) || !file) return false;
+				if (!checking) void this.exportOpml(file.path, canvasOpml(readData(canvas), { title: file.path.replace(/^.*\//, "").replace(/\.canvas$/, "") }));
+				return true;
+			},
+		});
+	}
+
+	/** A path next to the canvas, named after it, with the extension, that no file has yet. */
+	private freePath(canvasPath: string, extension: string): string {
+		const base = canvasPath.replace(/\.canvas$/, "");
+		let path = normalizePath(`${base}.${extension}`);
+		for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base} ${i}.${extension}`);
+		return path;
 	}
 
 	/** Write the outline to a new note next to the canvas, named after it, and open it in a new tab. */
 	private async exportOutline(canvasPath: string, outline: string): Promise<void> {
-		const base = canvasPath.replace(/\.canvas$/, "");
-		let path = normalizePath(`${base}.md`);
-		for (let i = 1; this.app.vault.getAbstractFileByPath(path); i++) path = normalizePath(`${base} ${i}.md`);
-		const file = await this.app.vault.create(path, `${outline}\n`);
+		const file = await this.app.vault.create(this.freePath(canvasPath, "md"), `${outline}\n`);
 		await this.app.workspace.getLeaf("tab").openFile(file, { active: true });
+	}
+
+	/** Write the OPML next to the canvas, named after it. Obsidian can't open it, so say where it went. */
+	private async exportOpml(canvasPath: string, opml: string): Promise<void> {
+		const path = this.freePath(canvasPath, "opml");
+		try {
+			await this.app.vault.create(path, opml);
+			new Notice(`Exported the mind map to ${path}.`);
+		} catch (error) {
+			new Notice(`Couldn't export the mind map: ${(error as Error).message}`);
+		}
 	}
 
 	private registerLayoutCommands(): void {

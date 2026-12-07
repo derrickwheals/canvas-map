@@ -54,6 +54,7 @@ The colours are also written into the file's standard `color` fields, so the map
 - Paste a Markdown bulleted list onto a selected node to add it as a subtree.
 - **Copy selected subtree as Markdown outline** copies a branch as a list.
 - **Export mind map to a note** writes every tree to a new note next to the canvas.
+- **Export mind map as OPML** writes every tree to an OPML file next to the canvas, named after it, for outliners and other mind map apps. Each node becomes an `outline` element whose `text` is the node's text (a file node as its `[[wikilink]]`, a link node as its URL, with `type="link"`), and folded branches are included.
 
 ## Agents and scripts
 
@@ -62,6 +63,7 @@ The `mindmap` command creates, reads and extends mind maps from Markdown bullete
 ```bash
 node dist/cli/mindmap.mjs create --outline plan.md -o Plan.canvas      # a new map from a list ("-" reads standard input)
 node dist/cli/mindmap.mjs outline Plan.canvas --ids                    # print a map as a list, with node ids
+node dist/cli/mindmap.mjs outline Plan.canvas --opml > Plan.opml       # print a map as OPML (--title sets its title)
 node dist/cli/mindmap.mjs add Plan.canvas --under "Budget" --outline - # add a list under a node, by text or id
 node dist/cli/mindmap.mjs convert Sketch.canvas                        # make a canvas of trees a mind map
 node dist/cli/mindmap.mjs relayout Plan.canvas --layout right          # lay out again, or change layout or theme

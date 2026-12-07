@@ -553,6 +553,14 @@ const styleScenario = `(async () => {
 		if (note) { app.workspace.activeLeaf.detach(); await app.vault.delete(note); }
 		await sleep(300);
 
+		// Export the map as OPML next to the canvas.
+		app.commands.executeCommandById("canvas-map:export-opml");
+		await sleep(500);
+		const opmlPath = file.replace(/\\.canvas$/, ".opml");
+		const opmlFile = app.vault.getAbstractFileByPath(opmlPath);
+		const opml = opmlFile ? await app.vault.read(opmlFile) : null;
+		if (opmlFile) await app.vault.delete(opmlFile);
+
 		// A level rule through the style panel: level 2 font size.
 		const canvasLeaf = app.workspace.getMostRecentLeaf();
 		app.commands.executeCommandById("canvas-map:open-style-panel");
@@ -589,7 +597,7 @@ const styleScenario = `(async () => {
 
 		for (const leaf of app.workspace.getLeavesOfType("canvas-map-style")) leaf.detach();
 		await sleep(2500);
-		return JSON.stringify({ ok: true, file, initial, baked, fold, paste, toolbar, exported, level, branch, undone, theme, themeUndone, elbow });
+		return JSON.stringify({ ok: true, file, initial, baked, fold, paste, toolbar, exported, opml, level, branch, undone, theme, themeUndone, elbow });
 	} catch (e) {
 		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
 	} finally {
@@ -632,6 +640,7 @@ if (!sty.ok) {
 		["toolbar: Delete removes the node and selects its parent", sty.toolbar.afterDelete === 0 && sty.toolbar.selectedText === "Kyoto", sty.toolbar],
 		["toolbar: hidden when nothing is selected", sty.toolbar.hiddenWhenNothingSelected, sty.toolbar],
 		["outline: export writes the map to a note", sty.exported === "- Trip\n\t- Food\n\t\t- Ramen\n\t\t- Sushi\n\t- Places\n\t\t- Kyoto\n\t- Budget\n", sty.exported],
+		["outline: export writes the map as OPML", typeof sty.opml === "string" && sty.opml.startsWith('<?xml version="1.0" encoding="UTF-8"?>\n<opml version="2.0">') && sty.opml.includes("<title>" + sty.file.replace(/^.*\//, "").replace(/\.canvas$/, "") + "</title>") && sty.opml.includes('<outline text="Trip">\n\t\t\t<outline text="Food">\n\t\t\t\t<outline text="Ramen"/>\n\t\t\t\t<outline text="Sushi"/>\n\t\t\t</outline>'), sty.opml],
 		["panel: a level rule restyles every node at that level", sty.level.Ramen.fontSize === "26px" && sty.level.Sushi.fontSize === "26px" && sty.level.Kyoto.fontSize === "26px" && sty.level.Food.fontSize !== "26px" && JSON.stringify(sty.level.rules) === JSON.stringify([{ match: { depth: 2 }, style: { fontSize: 26 } }]), sty.level],
 		["panel: a bigger font refits the node", sty.level.ramenBox.height > 30, sty.level.ramenBox],
 		["panel: a branch rule colours that branch only", sty.branch.Places.border === "rgb(18, 52, 86)" && sty.branch.Kyoto.border !== i.Kyoto.border && sty.branch.Food.border === i.Food.border && color(sty.branch.data, "Places") === "#123456", sty.branch],

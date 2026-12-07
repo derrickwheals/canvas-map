@@ -10,6 +10,7 @@ import { estimateSizes } from "../core/estimate";
 import { layoutCanvas, layoutNames } from "../core/layout";
 import { buildForest, isMindmap, subtreeIds, type Forest } from "../core/model";
 import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, type OpOptions } from "../core/ops";
+import { canvasOpml } from "../core/opml";
 import { nodeOutlineText, parseOutline, type OutlineItem } from "../core/outline";
 import { commit, type Edit } from "../core/pipeline";
 import { adoptColors, bakeColors, BUILTIN_THEMES, DEFAULT_THEME, resolveStyles, setTheme, textMetrics, themeOf } from "../core/style";
@@ -228,6 +229,10 @@ export interface OutlineOptions {
 	/** End each item's first line with its node id. */
 	ids?: boolean;
 	json?: boolean;
+	/** Write an OPML 2.0 document instead of a Markdown list. */
+	opml?: boolean;
+	/** The OPML document's title. */
+	title?: string;
 }
 
 export interface OutlineNode {
@@ -245,13 +250,14 @@ export function outline(data: CanvasData, options: OutlineOptions = {}): Result 
 		if ("error" in found) return failed(found.error);
 		roots = [found.id];
 	}
+	const note = isMindmap(data) ? "" : `This canvas isn't a mind map yet. ${CONVERT_HINT}`;
+	if (options.opml) return done({ stdout: canvasOpml(data, { roots, title: options.title }, forest).trimEnd(), stderr: note });
 	const tree = (id: string): OutlineNode => ({
 		id,
 		text: nodeOutlineText(nodes.get(id) as CanvasNode),
 		children: (forest.nodes.get(id)?.children ?? []).map(tree),
 	});
 	const trees = roots.map(tree);
-	const note = isMindmap(data) ? "" : `This canvas isn't a mind map yet. ${CONVERT_HINT}`;
 	if (options.json) return done({ stdout: JSON.stringify(options.node === undefined ? trees : trees[0], null, 2), stderr: note });
 
 	// The same layout as `canvasOutline`, so that it reads back as the same trees.

@@ -4,7 +4,7 @@
  */
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { CanvasData } from "../core/types";
 import { add, convert, create, outline, relayout, validate, type Result } from "./commands";
@@ -15,13 +15,14 @@ declare const __VERSION__: string;
 const USAGE = `Create, read and extend Canvas Map mind maps (.canvas files).
 
   mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--force]
-  mindmap outline  <map.canvas> [--node <id|text>] [--ids] [--json]
+  mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
   mindmap add      <map.canvas> --under <id|text> --outline <file|->
   mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
   mindmap relayout <map.canvas> [--layout <name>] [--theme <id>]
   mindmap validate <map.canvas>
 
 An outline is a Markdown bulleted list. "-" reads it from standard input.
+--opml prints the map as an OPML 2.0 document, titled after the file unless --title is given.
 Layouts: balanced (default), right, left, down. Themes: classic (default), minimal, dark-ink, high-contrast.`;
 
 class UsageError extends Error {}
@@ -37,7 +38,7 @@ const OPTIONS: Record<string, Options> = {
 		theme: { type: "string" },
 		force: { type: "boolean" },
 	},
-	outline: { node: { type: "string" }, ids: { type: "boolean" }, json: { type: "boolean" } },
+	outline: { node: { type: "string" }, ids: { type: "boolean" }, json: { type: "boolean" }, opml: { type: "boolean" }, title: { type: "string" } },
 	add: { under: { type: "string" }, outline: { type: "string" } },
 	convert: { layout: { type: "string" }, theme: { type: "string" }, output: { type: "string", short: "o" }, force: { type: "boolean" } },
 	relayout: { layout: { type: "string" }, theme: { type: "string" } },
@@ -131,8 +132,14 @@ async function run(argv: string[]): Promise<number> {
 			const list = await readText(required(values, "outline", command));
 			return finish(create(list, { root: text("root"), layout: text("layout"), theme: text("theme") }), output);
 		}
-		case "outline":
-			return finish(outline(readCanvas(file()), { node: text("node"), ids: values.ids === true, json: values.json === true }));
+		case "outline": {
+			const path = file();
+			const opml = values.opml === true;
+			if (opml && (values.ids === true || values.json === true)) throw new UsageError("`mindmap outline --opml` can't be combined with --ids or --json.");
+			if (!opml && text("title") !== undefined) throw new UsageError("--title is only for `mindmap outline --opml`.");
+			const title = text("title") ?? basename(path).replace(/\.canvas$/, "");
+			return finish(outline(readCanvas(path), { node: text("node"), ids: values.ids === true, json: values.json === true, opml, title }));
+		}
 		case "add": {
 			const path = file();
 			const under = required(values, "under", command);

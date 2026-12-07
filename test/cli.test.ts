@@ -406,3 +406,18 @@ describe("the bundled tool", () => {
 		expect(run(["--help"]).status).toBe(0);
 	});
 });
+
+describe("outline --opml", () => {
+	it("prints the map as OPML, or one subtree of it", () => {
+		const data = made(TRIP);
+		const all = outline(data, { opml: true, title: "Trip plan" });
+		expect(all).toMatchObject({ exitCode: 0, stderr: "" });
+		expect(all.stdout).toMatch(/^<\?xml version="1\.0" encoding="UTF-8"\?>\n<opml version="2\.0">/);
+		expect(all.stdout).toContain("<title>Trip plan</title>");
+		expect(all.stdout).toContain('<outline text="Budget&#10;in yen">\n\t\t\t\t<outline text="**Flights**"/>');
+		expect(all.stdout.endsWith("</opml>")).toBe(true);
+		const food = outline(data, { opml: true, node: "Food" }).stdout;
+		expect(food).toContain("<title>Food</title>");
+		expect(food).not.toContain("Places");
+	});
+});
