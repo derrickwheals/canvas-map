@@ -1,6 +1,6 @@
 {
   "name": "canvas-map",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "private": true,
   "description": "Obsidian plugin that turns a .canvas file into a keyboard-first mind map",
   "type": "module",
