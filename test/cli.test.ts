@@ -327,6 +327,20 @@ describe("relayout", () => {
 		}
 	});
 
+	it("with unpin, releases pinned nodes and lays them out again", () => {
+		const data = base();
+		const moved = structuredClone(data);
+		const kyoto = byText(moved, "Kyoto");
+		kyoto.x += 600;
+		kyoto.mindmap = { ...kyoto.mindmap, pinned: true };
+		// Without --unpin the pinned node stays where it was put.
+		expect(byText(relayout(moved).data!, "Kyoto").x).toBe(kyoto.x);
+		const out = relayout(moved, { unpin: true }).data!;
+		expect(byText(out, "Kyoto").mindmap?.pinned).toBeUndefined();
+		expect(byText(out, "Kyoto").x).toBe(byText(data, "Kyoto").x);
+		expect(validate(out).exitCode).toBe(0);
+	});
+
 	it("repairs what validate reports", () => {
 		const data = made(TRIP);
 		delete byText(data, "Places").mindmap!.order;
@@ -366,6 +380,7 @@ describe("the bundled tool", () => {
 		expect(run(["create", "--outline", "-", "-o", "edit.canvas"], TRIP).status).toBe(0);
 		expect(run(["add", "edit.canvas", "--under", "Kyoto", "--outline", "-"], "- Temples").status).toBe(0);
 		expect(run(["relayout", "edit.canvas", "--layout", "right", "--theme", "minimal"]).status).toBe(0);
+		expect(run(["relayout", "edit.canvas", "--unpin"]).status).toBe(0);
 		expect(run(["validate", "edit.canvas"]).status).toBe(0);
 		expect(run(["outline", "edit.canvas", "--node", "Kyoto"]).stdout).toBe("- Kyoto\n\t- Temples\n");
 

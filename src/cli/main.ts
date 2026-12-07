@@ -18,11 +18,12 @@ const USAGE = `Create, read and extend Canvas Map mind maps (.canvas files).
   mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
   mindmap add      <map.canvas> --under <id|text> --outline <file|->
   mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
-  mindmap relayout <map.canvas> [--layout <name>] [--theme <id>]
+  mindmap relayout <map.canvas> [--layout <name>] [--theme <id>] [--unpin]
   mindmap validate <map.canvas>
 
 An outline is a Markdown bulleted list. "-" reads it from standard input.
 --opml prints the map as an OPML 2.0 document, titled after the file unless --title is given.
+--unpin releases nodes pinned in place, so relayout places them too.
 Layouts: balanced (default), right, left, down. Themes: classic (default), minimal, dark-ink, high-contrast.`;
 
 class UsageError extends Error {}
@@ -41,7 +42,7 @@ const OPTIONS: Record<string, Options> = {
 	outline: { node: { type: "string" }, ids: { type: "boolean" }, json: { type: "boolean" }, opml: { type: "boolean" }, title: { type: "string" } },
 	add: { under: { type: "string" }, outline: { type: "string" } },
 	convert: { layout: { type: "string" }, theme: { type: "string" }, output: { type: "string", short: "o" }, force: { type: "boolean" } },
-	relayout: { layout: { type: "string" }, theme: { type: "string" } },
+	relayout: { layout: { type: "string" }, theme: { type: "string" }, unpin: { type: "boolean" } },
 	validate: {},
 };
 
@@ -155,7 +156,7 @@ async function run(argv: string[]): Promise<number> {
 		}
 		case "relayout": {
 			const path = file();
-			return finish(relayout(readCanvas(path), { layout: text("layout"), theme: text("theme") }), path);
+			return finish(relayout(readCanvas(path), { layout: text("layout"), theme: text("theme"), unpin: values.unpin === true }), path);
 		}
 		default:
 			return finish(validate(readCanvas(file())));

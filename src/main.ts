@@ -29,7 +29,7 @@ import { applyDrawnEdge, applyDrop } from "./core/drop";
 import { ACTIONS } from "./core/keymap";
 import type { Spacing } from "./core/layout";
 import { buildForest, layoutOf, type Issue } from "./core/model";
-import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout } from "./core/ops";
+import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll } from "./core/ops";
 import { canvasOpml } from "./core/opml";
 import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
 import { place, prepare, treeNodeIds } from "./core/pipeline";
@@ -417,6 +417,16 @@ export default class CanvasMindmapPlugin extends Plugin {
 				const canvas = this.editableMindmap();
 				if (!canvas) return false;
 				if (!checking) this.change(canvas, (d) => normalize(d).data);
+				return true;
+			},
+		});
+		this.addCommand({
+			id: "unpin-and-layout",
+			name: "Unpin every node and lay out this mind map",
+			checkCallback: (checking) => {
+				const canvas = this.editableMindmap();
+				if (!canvas) return false;
+				if (!checking) this.change(canvas, (d) => unpinAll(normalize(d).data).data);
 				return true;
 			},
 		});

@@ -36,12 +36,12 @@ Every action is one undo step, and every binding can be changed in the plugin's 
 ## Mouse
 
 - Drag a node onto another node to make it that node's child. Drop it on the top or bottom edge of a node to put it above or below that node instead (left or right edge in the top-down layout). The target is highlighted while you drag.
-- Drag a node into empty space, clear of its tree, to pin it there. Layout then grows its subtree from where you left it. **Pin or unpin position** releases it.
+- Drag a node into empty space, clear of its tree, to pin it there. Layout then grows its subtree from where you left it. **Pin or unpin position** releases it, and **Unpin every node and lay out this mind map** releases them all at once.
 - Edges you draw by hand are cross-links, which layout ignores. Hold Alt (Option) as you finish drawing one to make it a branch instead: the node it points to moves under the node it starts from.
 
 ## Layout
 
-Four layouts are built in: **balanced** (branches on both sides, the default), **right**, **left** and **down** (an org chart). **Change layout of this mind map** switches the whole canvas, and **Change layout of the selected tree** switches one tree. Text nodes are fitted to their text, up to a maximum width. The spacing, the maximum width and the default layout are in settings, and changes glide into place unless you turn animation off or your system asks for reduced motion.
+Four layouts are built in: **balanced** (branches on both sides, the default), **right**, **left** and **down** (an org chart). **Change layout of this mind map** switches the whole canvas, and **Change layout of the selected tree** switches one tree. **Lay out every tree in this mind map** lays it out again, keeping pinned nodes where they are, and **Unpin every node and lay out this mind map** puts pinned nodes back into their trees first (one Cmd+Z restores them). Text nodes are fitted to their text, up to a maximum width. The spacing, the maximum width and the default layout are in settings, and changes glide into place unless you turn animation off or your system asks for reduced motion.
 
 ## Styling
 
@@ -67,6 +67,7 @@ node dist/cli/mindmap.mjs outline Plan.canvas --opml > Plan.opml       # print a
 node dist/cli/mindmap.mjs add Plan.canvas --under "Budget" --outline - # add a list under a node, by text or id
 node dist/cli/mindmap.mjs convert Sketch.canvas                        # make a canvas of trees a mind map
 node dist/cli/mindmap.mjs relayout Plan.canvas --layout right          # lay out again, or change layout or theme
+node dist/cli/mindmap.mjs relayout Plan.canvas --unpin                 # lay out again, releasing pinned nodes
 node dist/cli/mindmap.mjs validate Plan.canvas                         # check the map; exits non-zero on problems
 ```
 

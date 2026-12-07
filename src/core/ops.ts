@@ -540,6 +540,19 @@ export function togglePin(data: CanvasData, nodeId: string, options: OpOptions =
 }
 
 /**
+ * Unpin every node, so that layout places them all again: on the whole canvas, or in one tree
+ * (`root`). Returns the input unchanged when nothing was pinned.
+ */
+export function unpinAll(data: CanvasData, options: OpOptions & { root?: string } = {}): OpResult {
+	const d = new Draft(data, options);
+	for (const [id, tree] of d.forest.nodes) {
+		if (options.root !== undefined && tree.root !== options.root) continue;
+		d.setMeta(id, "pinned", undefined);
+	}
+	return d.result(null);
+}
+
+/**
  * Change the layout of the whole canvas, or of one tree (`root`). A tree's own layout is cleared
  * when it matches the canvas's. Trees that end up balanced give each first-level node without a
  * stored side one, filling the lighter side first; stored sides are kept, so switching away from

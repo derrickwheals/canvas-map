@@ -19,6 +19,7 @@ import {
 	setLayout,
 	toggleCollapse,
 	togglePin,
+	unpinAll,
 } from "../src/core/ops";
 import type { CanvasData } from "../src/core/types";
 import { dedent, deepFreeze, invariantViolations, loadFixture, mindmap, nodeById, outline, treeEdgeInto } from "./helpers";
@@ -440,6 +441,30 @@ describe("togglePin", () => {
 		expect(nodeById(pinned.data, "A").mindmap?.pinned).toBe(true);
 		expect(nodeById(togglePin(pinned.data, "A").data, "A").mindmap?.pinned).toBeUndefined();
 		expect(togglePin(frozen("Root\n  A"), "Root").changed).toBe(false);
+	});
+});
+
+describe("unpinAll", () => {
+	const pinned = (text: string, pins: string[]) => deepFreeze(pins.reduce((d, id) => togglePin(d, id).data, mindmap(dedent(text))));
+
+	it("unpins every node on the canvas", () => {
+		const data = pinned(MAP, ["A2", "B1"]);
+		const result = unpinAll(data);
+		expect(result.changed).toBe(true);
+		expect(result.data.nodes.some((n) => n.mindmap?.pinned)).toBe(false);
+		expectClean(result.data);
+	});
+
+	it("changes nothing when no node is pinned", () => {
+		const data = frozen(MAP);
+		expect(unpinAll(data)).toMatchObject({ data, changed: false });
+	});
+
+	it("unpins only the given tree", () => {
+		const data = pinned("Root\n  A\nOther\n  B", ["A", "B"]);
+		const result = unpinAll(data, { root: "Root" });
+		expect(nodeById(result.data, "A").mindmap?.pinned).toBeUndefined();
+		expect(nodeById(result.data, "B").mindmap?.pinned).toBe(true);
 	});
 });
 

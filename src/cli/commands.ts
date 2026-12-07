@@ -9,7 +9,7 @@
 import { estimateSizes } from "../core/estimate";
 import { layoutCanvas, layoutNames } from "../core/layout";
 import { buildForest, isMindmap, subtreeIds, type Forest } from "../core/model";
-import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, type OpOptions } from "../core/ops";
+import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll, type OpOptions } from "../core/ops";
 import { canvasOpml } from "../core/opml";
 import { nodeOutlineText, parseOutline, type OutlineItem } from "../core/outline";
 import { commit, type Edit } from "../core/pipeline";
@@ -205,14 +205,18 @@ export function convert(data: CanvasData, options: StyleChoice & OpOptions = {})
 	});
 }
 
-/** Lay out every tree again, repairing the tree data, and optionally change the layout or theme. */
-export function relayout(data: CanvasData, options: StyleChoice = {}): Result {
+/**
+ * Lay out every tree again, repairing the tree data, and optionally change the layout or theme.
+ * With `unpin`, nodes pinned in place are released first, so layout places them too.
+ */
+export function relayout(data: CanvasData, options: StyleChoice & { unpin?: boolean } = {}): Result {
 	const bad = badChoice(options);
 	if (bad) return bad;
 	if (!isMindmap(data)) return failed(NOT_A_MINDMAP);
-	const { layout, theme } = options;
+	const { layout, theme, unpin } = options;
 	const out = write(data, (d) => {
 		let next = normalize(d).data;
+		if (unpin) next = unpinAll(next).data;
 		if (layout !== undefined) next = setLayout(next, layout).data;
 		if (theme !== undefined) next = setTheme(next, theme);
 		return next;

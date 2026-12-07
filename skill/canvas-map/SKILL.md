@@ -34,7 +34,7 @@ mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <n
 mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
 mindmap add      <map.canvas> --under <id|text> --outline <file|->
 mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
-mindmap relayout <map.canvas> [--layout <name>] [--theme <id>]
+mindmap relayout <map.canvas> [--layout <name>] [--theme <id>] [--unpin]
 mindmap validate <map.canvas>
 ```
 
@@ -72,7 +72,7 @@ Exit codes: 0 done; 1 the canvas stands in the way (the message says why); 2 the
 
 Adding lays that tree out again and writes the theme's colours, so the user's unpinned nodes may move. Pinned nodes and colours they chose are kept. Say so if the map had been arranged by hand.
 
-`relayout` changes the layout or theme, and repairs what `validate` reports.
+`relayout` changes the layout or theme, and repairs what `validate` reports. `--unpin` also releases the nodes the user pinned in place; only use it when they ask, because it discards their arrangement.
 
 The tool only adds: it can't delete, rename or move nodes, or style one node. Tell the user, who can do those in Obsidian. Don't rebuild a map with `create --force` to get around this without asking, because it loses their pinned positions, colours, cross-links and node ids.
 

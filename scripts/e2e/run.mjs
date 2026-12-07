@@ -305,8 +305,15 @@ const layoutScenario = `(async () => {
 		await key("z", ["meta"]); await sleep(300); await settle();
 		const undoneLayout = { layout: state().top?.layout, boxes: boxes() };
 
+		// Unpin every node and lay out again: the pinned node rejoins its tree, in one undo step.
+		app.commands.executeCommandById("canvas-map:unpin-and-layout"); await settle();
+		const unpinned = boxes();
+		const unpinnedOverlaps = overlaps();
+		await key("z", ["meta"]); await sleep(300); await settle();
+		const repinned = boxes();
+
 		await sleep(2500);
-		return JSON.stringify({ ok: true, file, root0, emptyNode, built, builtOverlaps, edited, undone, papersAt, relaidPapers, pinnedAt, afterPinned, down, downOverlaps, downLayout, undoneLayout });
+		return JSON.stringify({ ok: true, file, root0, emptyNode, built, builtOverlaps, edited, undone, papersAt, relaidPapers, pinnedAt, afterPinned, down, downOverlaps, downLayout, undoneLayout, unpinned, unpinnedOverlaps, repinned });
 	} catch (e) {
 		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
 	} finally {
@@ -340,6 +347,8 @@ if (!lay.ok) {
 		["a pinned node keeps its place through layout", lay.afterPinned.Papers.x === lay.pinnedAt.x && lay.afterPinned.Papers.y === lay.pinnedAt.y && lay.afterPinned.Papers.mindmap?.pinned === true, lay.afterPinned.Papers],
 		["Change layout to down: children below their parent, no overlaps", lay.downLayout === "down" && d.Research.y === d.Plan.y + d.Plan.height + 80 && lay.downOverlaps.length === 0, { downOverlaps: lay.downOverlaps, d }],
 		["one Cmd+Z undoes the layout change", lay.undoneLayout.layout === "balanced" && lay.undoneLayout.boxes.Research.x === lay.afterPinned.Research.x, lay.undoneLayout],
+		["Unpin every node: a pinned node rejoins its tree, no overlaps, root unmoved", lay.unpinned.Papers.mindmap?.pinned !== true && (lay.unpinned.Papers.x !== lay.pinnedAt.x || lay.unpinned.Papers.y !== lay.pinnedAt.y) && lay.unpinnedOverlaps.length === 0 && lay.unpinned.Plan.x === lay.root0.x && lay.unpinned.Plan.y === lay.root0.y, { unpinned: lay.unpinned.Papers, overlaps: lay.unpinnedOverlaps }],
+		["one Cmd+Z puts the pin and its place back", lay.repinned.Papers.mindmap?.pinned === true && lay.repinned.Papers.x === lay.pinnedAt.x && lay.repinned.Papers.y === lay.pinnedAt.y, lay.repinned.Papers],
 	);
 }
 
