@@ -155,6 +155,14 @@ Observed in the running app.
 - `--canvas-color-1` to `-6` on `body` are hex in the light theme (`#e93147`, `#ec7500`, `#e0ac00`, `#08b94e`, `#00bfbc`, `#7852ee`), the same as `PRESETS` in `src/core/style/color.ts`. The dark theme wasn't checked.
 - A preset passed straight into a CSS variable (`--mm-stroke: 4`) is not a colour: the border fell back to the text colour (`rgb(34, 34, 34)`) and `background: var(--mm-fill)` to transparent. The decorator now writes presets as hex.
 
+## Found while making elbows Classic's default (Obsidian 1.16.0)
+
+Observed in the running app, on the 81-edge calibration canvas.
+
+- An edge outside the view has `lineGroupEl` (not attached to the document) but no `path` until it is first drawn: 12 of 81 edges right after opening. Calling `updatePath()` on such an edge throws `Cannot read properties of undefined (reading 'interaction')` from inside Obsidian.
+- When the edge scrolls into view, Obsidian draws it with its own `updatePath()`, so a `data-mm-edge-style` set on `lineGroupEl` beforehand is picked up then: the edge came out as an elbow with no error. The decorator therefore calls `updatePath()` only on edges that have a `path`.
+- A throw in the plugin's `onunload` leaves it half unloaded: `plugin:reload` then fails with `Attempting to register an existing view type "canvas-map-style"` until the vault is reloaded.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.

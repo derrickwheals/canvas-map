@@ -45,7 +45,7 @@ Four layouts are built in: **balanced** (branches on both sides, the default), *
 
 ## Styling
 
-Each map has a theme: Classic, Minimal, Dark Ink or High Contrast. By default every first-level branch takes its own colour, passed down in lighter tints. **Open style panel** sets the shape, font weight, colour and branch line style for a level or for a branch, and colours chosen with Obsidian's own colour picker are kept.
+Each map has a theme: Classic, Minimal, Dark Ink or High Contrast. By default every first-level branch takes its own colour, passed down in lighter tints. Classic draws branch lines as square elbows; the other themes keep Obsidian's curves. No built-in theme uses the underline shape, though the style panel still offers it. **Open style panel** sets the shape, font weight, colour and branch line style for a level or for a branch, and colours chosen with Obsidian's own colour picker are kept.
 
 The colours are also written into the file's standard `color` fields, so the map is still coloured without the plugin. Shapes, text sizes and line styles show only with it.
 

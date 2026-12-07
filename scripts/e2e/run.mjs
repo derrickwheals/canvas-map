@@ -586,11 +586,11 @@ const styleScenario = `(async () => {
 		await key("z", ["meta"]); await sleep(300); await settle();
 		const themeUndone = state().top?.theme;
 
-		// Elbow branch lines for one branch, through the panel, and back with one undo.
+		// Classic draws elbows; curved branch lines for one branch, through the panel, and back with one undo.
 		const pathOf = (text) => { const c = canvas(); const id = boxes()[text].id; return [...c.edges.values()].find((e) => e.to.node.id === id).path.display.getAttribute("d"); };
 		select("Food"); await settle();
 		pick(field("Apply to", "select"), "branch"); await settle();
-		pick(field("Branch line", "select"), "elbow"); await settle();
+		pick(field("Branch line", "select"), "curve"); await settle();
 		const elbow = { ramen: pathOf("Ramen"), kyoto: pathOf("Kyoto") };
 		select("Food"); await key("z", ["meta"]); await sleep(300); await settle();
 		elbow.undone = pathOf("Ramen");
@@ -625,7 +625,7 @@ if (!sty.ok) {
 		["style: the theme sizes text by level", parseFloat(i.Trip.fontSize) > parseFloat(i.Food.fontSize) && parseFloat(i.Food.fontSize) > parseFloat(i.Ramen.fontSize), i],
 		["style: each first-level branch has its own colour", i.Food.border !== i.Places.border && i.Trip.radius !== i.Food.radius, i],
 		["style: branch lines are coloured and thicker near the root", i.edgeFood.stroke !== i.edgeRamen.stroke && parseFloat(i.edgeFood.width) > parseFloat(i.edgeRamen.width), { food: i.edgeFood, ramen: i.edgeRamen }],
-		["style: a leaf is underlined", i.Ramen.shape === "underline" && i.Ramen.radius === "0px", i.Ramen],
+		["style: a leaf is rounded", i.Ramen.shape === "rounded" && i.Ramen.radius !== "0px", i.Ramen],
 		["fold: Mod+. hides the children and their branch lines", sty.fold.collapsed === true && !sty.fold.Ramen && !sty.fold.Sushi && sty.fold.Food && sty.fold.Places && sty.fold.edgeRamen === "none", sty.fold],
 		["fold: the folded node shows how many it hides", sty.fold.badge.content === '"2"' && sty.fold.badge.width > 0, sty.fold.badge],
 		["fold: one Cmd+Z unfolds", sty.fold.undone.Ramen && sty.fold.undone.folded === null, sty.fold.undone],
@@ -646,7 +646,7 @@ if (!sty.ok) {
 		["panel: a branch rule colours that branch only", sty.branch.Places.border === "rgb(18, 52, 86)" && sty.branch.Kyoto.border !== i.Kyoto.border && sty.branch.Food.border === i.Food.border && color(sty.branch.data, "Places") === "#123456", sty.branch],
 		["panel: one Cmd+Z undoes a style change", sty.undone.Places.border === i.Places.border && sty.undone.rules?.length === 1, sty.undone],
 		["Change theme: the picker switches the theme and rebakes", sty.theme.top?.theme === "high-contrast" && color(sty.theme.data, "Food") === "#000000" && sty.theme.Trip.radius === "0px" && sty.themeUndone === "classic", sty.theme],
-		["panel: elbow branch lines for one branch, undone with one Cmd+Z", !sty.elbow.ramen.includes(" C") && sty.elbow.kyoto.includes(" C") && sty.elbow.undone.includes(" C"), sty.elbow],
+		["panel: classic draws elbows; curved branch lines for one branch, undone with one Cmd+Z", sty.elbow.ramen.includes(" C") && !sty.elbow.kyoto.includes(" C") && !sty.elbow.undone.includes(" C"), sty.elbow],
 		["baked: first-level colours are presets in the file", ["Food", "Places", "Budget"].every((t) => /^[1-6]$/.test(color(onDisk, t) ?? "")) && new Set(["Food", "Places", "Budget"].map((t) => color(onDisk, t))).size === 3, onDisk.nodes],
 		["baked: deeper nodes and tree edges carry their branch colour", !!color(onDisk, "Ramen") && color(onDisk, "Ramen") === color(onDisk, "Sushi") && edgeColor(onDisk, "Food") === color(onDisk, "Food") && onDisk.mindmap?.theme === "classic", onDisk],
 	);

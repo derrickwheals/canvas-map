@@ -156,6 +156,16 @@ describe("resolveStyles", () => {
 		expect(BUILTIN_THEMES.map((t) => t.id)).toEqual(["classic", "minimal", "dark-ink", "high-contrast"]);
 	});
 
+	it("draws Classic's branch lines as elbows by default", () => {
+		const s = resolveStyles(setTheme(mindmap(MAP), "classic"));
+		expect(["A", "A1", "A1a"].map((id) => s.get(id)?.style.edgeStyle)).toEqual(["elbow", "elbow", "elbow"]);
+	});
+
+	it("gives no built-in theme the underline shape", () => {
+		const shapes = BUILTIN_THEMES.flatMap((t) => Object.values(t.roles).map((style) => style.shape));
+		expect(shapes).not.toContain("underline");
+	});
+
 	it("leaves groups out", () => {
 		const data = styled();
 		data.nodes.push({ id: "G", type: "group", x: 0, y: 0, width: 10, height: 10 });

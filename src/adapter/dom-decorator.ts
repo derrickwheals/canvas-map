@@ -99,7 +99,8 @@ export class Decorator {
 			const restyled = edge.lineGroupEl?.dataset.mmEdgeStyle !== undefined;
 			clear(edge.lineGroupEl, "mm-edge");
 			clear(edge.lineEndGroupEl, "mm-edge");
-			if (restyled) edge.updatePath();
+			// An edge Obsidian hasn't drawn yet (off screen) has no `path`, and `updatePath` throws on it.
+			if (restyled && edge.path) edge.updatePath();
 		}
 	}
 
@@ -154,7 +155,8 @@ export class Decorator {
 			const style = info?.style.edgeStyle;
 			if (edge.lineGroupEl && edge.lineGroupEl.dataset.mmEdgeStyle !== style) {
 				setAttr(edge.lineGroupEl, "mmEdgeStyle", style);
-				edge.updatePath();
+				// Not drawn yet: Obsidian's own first `updatePath` picks the style up.
+				if (edge.path) edge.updatePath();
 			}
 		}
 	}

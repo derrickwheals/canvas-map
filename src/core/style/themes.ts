@@ -36,9 +36,9 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 		tint: { step: 0.3, max: 0.6 },
 		roles: {
 			root: { shape: "pill", fontSize: 22, fontWeight: 700, borderWidth: 3, color: "#5c5c5c", edgeWidth: 4 },
-			main: { shape: "rounded", fontSize: 17, fontWeight: 600, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 3 },
-			sub: { shape: "rounded", fontSize: 15, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 2 },
-			leaf: { shape: "underline", fontSize: 14, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 2 },
+			main: { shape: "rounded", fontSize: 17, fontWeight: 600, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 3, edgeStyle: "elbow" },
+			sub: { shape: "rounded", fontSize: 15, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 2, edgeStyle: "elbow" },
+			leaf: { shape: "rounded", fontSize: 14, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 2, edgeStyle: "elbow" },
 		},
 	},
 	{
@@ -66,7 +66,7 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 			root: { shape: "pill", fontSize: 22, fontWeight: 700, borderWidth: 2, fill: "#2b2b2b", textColor: "#f2f2f2", color: "#f2f2f2", edgeWidth: 4 },
 			main: { shape: "rounded", fontSize: 17, fontWeight: 600, borderWidth: 2, fill: "branch", textColor: "#111111", color: "branch", edgeColor: "branch", edgeWidth: 3 },
 			sub: { shape: "rounded", fontSize: 15, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 2 },
-			leaf: { shape: "underline", fontSize: 14, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 1.5 },
+			leaf: { shape: "rounded", fontSize: 14, borderWidth: 2, color: "branch", edgeColor: "branch", edgeWidth: 1.5 },
 		},
 	},
 	{
@@ -80,7 +80,7 @@ export const BUILTIN_THEMES: readonly Theme[] = [
 			root: { shape: "rect", fontSize: 24, fontWeight: 800, borderWidth: 4, fill: "#000000", textColor: "#ffffff", color: "#000000", edgeColor: "#000000", edgeWidth: 4 },
 			main: { shape: "rect", fontSize: 18, fontWeight: 700, borderWidth: 3, color: "#000000", edgeColor: "#000000", edgeWidth: 3 },
 			sub: { shape: "rect", fontSize: 16, fontWeight: 600, borderWidth: 2, color: "#000000", edgeColor: "#000000", edgeWidth: 2 },
-			leaf: { shape: "underline", fontSize: 16, fontWeight: 600, borderWidth: 2, color: "#000000", edgeColor: "#000000", edgeWidth: 2 },
+			leaf: { shape: "rounded", fontSize: 16, fontWeight: 600, borderWidth: 2, color: "#000000", edgeColor: "#000000", edgeWidth: 2 },
 		},
 	},
 ];
