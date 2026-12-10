@@ -172,6 +172,12 @@ Observed in the running app through the media scenario of the e2e run.
 - `node.resize({ width, height })` on an internal node, followed by `canvas.requestSave()`, changes its size in `getData()` the way a drag on the corner does. A file node resized like that, and a text node holding `![[image.png]]`, both kept the new size through "Lay out every tree".
 - `app.metadataCache.getFirstLinkpathDest(name, "")` finds a file written into the vault from outside within a moment of it appearing in `app.vault`.
 
+## Found while linking maps made from notes (Obsidian 1.15.1)
+
+- A heading's text is in `app.metadataCache.getFileCache(file).headings[i].heading` as written, `#`, `[[ ]]`, `|`, `^` and `:` included.
+- A link to a heading resolves with those characters replaced by spaces (and runs of spaces collapsed): `## Foo: bar` opens from `#Foo bar`, `## A #tag and [[Link]]` from `#A tag and Link`, `## Pipe | here` from `#Pipe here`, `## Caret ^ x` from `#Caret x`. The raw `#Foo: bar`, a lower-case `#foo bar`, other punctuation and accents (`#Ünïcode & stuff?`) and a nested `#Top#Foo bar` all resolve too. Checked by opening the note with `openFile(file, { eState: { subpath } })` and reading the editor's cursor line.
+- In a canvas text node, `[[Note#Heading|↗]]` renders as `a.internal-link` with `data-href="Note#Heading"`.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.

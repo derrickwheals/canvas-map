@@ -7,8 +7,8 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, 
 import { basename, dirname, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { CanvasData } from "../core/types";
-import { add, convert, create, outline, relayout, validate, type Result } from "./commands";
-import { findVault, vaultResolver } from "./media";
+import { add, convert, create, createFromNote, outline, relayout, validate, type Result } from "./commands";
+import { findVault, noteLinkText, vaultHeadings, vaultResolver } from "./media";
 
 /** Replaced with the plugin's version when the tool is bundled. */
 declare const __VERSION__: string;
@@ -16,16 +16,20 @@ declare const __VERSION__: string;
 const USAGE = `Create, read and extend Canvas Map mind maps (.canvas files).
 
   mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--vault <dir>] [--force]
+  mindmap create   --note <note.md> -o <map.canvas> [--layout <name>] [--theme <id>] [--vault <dir>] [--force]
   mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
   mindmap add      <map.canvas> --under <id|text> --outline <file|-> [--vault <dir>]
   mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
   mindmap relayout <map.canvas> [--layout <name>] [--theme <id>] [--unpin]
-  mindmap validate <map.canvas>
+  mindmap validate <map.canvas> [--vault <dir>]
 
 An outline is a Markdown bulleted list. "-" reads it from standard input.
 An item that is only an embed, ![[photo.png]] or ![[report.pdf]], becomes a file node showing
 the image or PDF. Its file is looked up in the vault: the nearest folder above the map holding
 .obsidian, or --vault.
+--note makes a branch for each of the note's headings, linking back to its section
+([[Note#Heading|↗]]), with the section's bulleted lists under it.
+validate also checks that links to a note's heading lead to one, when the map is in a vault.
 --opml prints the map as an OPML 2.0 document, titled after the file unless --title is given.
 --unpin releases nodes pinned in place, so relayout places them too.
 Layouts: balanced (default), right, left, down. Themes: classic (default), minimal, dark-ink, high-contrast.`;
@@ -37,6 +41,7 @@ type Options = NonNullable<ParseArgsConfig["options"]>;
 const OPTIONS: Record<string, Options> = {
 	create: {
 		outline: { type: "string" },
+		note: { type: "string" },
 		output: { type: "string", short: "o" },
 		root: { type: "string" },
 		layout: { type: "string" },
@@ -48,7 +53,7 @@ const OPTIONS: Record<string, Options> = {
 	add: { under: { type: "string" }, outline: { type: "string" }, vault: { type: "string" } },
 	convert: { layout: { type: "string" }, theme: { type: "string" }, output: { type: "string", short: "o" }, force: { type: "boolean" } },
 	relayout: { layout: { type: "string" }, theme: { type: "string" }, unpin: { type: "boolean" } },
-	validate: {},
+	validate: { vault: { type: "string" } },
 };
 
 type Values = Record<string, string | boolean | undefined>;
@@ -101,13 +106,18 @@ function refuseOverwrite(path: string, force: boolean): void {
 	if (!force && existsSync(path)) throw new UsageError(`${path} already exists. Use --force to replace it.`);
 }
 
+/** The vault a map at `canvasPath` is in: --vault, else the nearest folder above it holding .obsidian. */
+function vaultOf(canvasPath: string, vaultOption: string | undefined): string | null {
+	if (vaultOption !== undefined && !existsSync(vaultOption)) throw new UsageError(`--vault ${vaultOption}: no such folder.`);
+	return vaultOption !== undefined ? resolve(vaultOption) : findVault(dirname(resolve(canvasPath)));
+}
+
 /**
  * Where to look up embedded files for a map at `canvasPath`. Without a vault, links are written as
  * they are, which is only right if they are already paths from the vault's top.
  */
 function embedResolver(canvasPath: string, vaultOption: string | undefined) {
-	if (vaultOption !== undefined && !existsSync(vaultOption)) throw new UsageError(`--vault ${vaultOption}: no such folder.`);
-	const vault = vaultOption !== undefined ? resolve(vaultOption) : findVault(dirname(resolve(canvasPath)));
+	const vault = vaultOf(canvasPath, vaultOption);
 	if (vault === null) return undefined;
 	return vaultResolver(vault, canvasPath);
 }
@@ -153,6 +163,16 @@ async function run(argv: string[]): Promise<number> {
 			if (parsed.positionals.length > 0) throw new UsageError("`mindmap create` takes no file argument. Name the new map with -o.");
 			const output = required(values, "output", command);
 			refuseOverwrite(output, values.force === true);
+			const notePath = text("note");
+			if (notePath !== undefined) {
+				if (text("outline") !== undefined) throw new UsageError("`mindmap create` takes --outline or --note, not both.");
+				if (text("root") !== undefined) throw new UsageError("--root is only for `mindmap create --outline`: a map made from a note has the note as its root.");
+				if (!existsSync(notePath)) throw new UsageError(`--note ${notePath}: no such file.`);
+				const resolveEmbed = embedResolver(output, text("vault"));
+				const note = noteLinkText(vaultOf(output, text("vault")), notePath);
+				const result = createFromNote(readFileSync(notePath, "utf8"), note, { layout: text("layout"), theme: text("theme"), resolveEmbed });
+				return finish(noteUnchecked(result, resolveEmbed !== undefined), output);
+			}
 			const list = await readText(required(values, "outline", command));
 			const resolveEmbed = embedResolver(output, text("vault"));
 			const result = create(list, { root: text("root"), layout: text("layout"), theme: text("theme"), resolveEmbed });
@@ -184,8 +204,11 @@ async function run(argv: string[]): Promise<number> {
 			const path = file();
 			return finish(relayout(readCanvas(path), { layout: text("layout"), theme: text("theme"), unpin: values.unpin === true }), path);
 		}
-		default:
-			return finish(validate(readCanvas(file())));
+		default: {
+			const path = file();
+			const vault = vaultOf(path, text("vault"));
+			return finish(validate(readCanvas(path), vault === null ? {} : { headingsOf: vaultHeadings(vault, path) }));
+		}
 	}
 }
 

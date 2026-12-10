@@ -25,6 +25,7 @@ import { DragHandler } from "./adapter/drag";
 import { KeyboardHandler } from "./adapter/keyboard";
 import { Sizer } from "./adapter/measure";
 import { diffCanvas, isEmptyPatch } from "./core/diff";
+import { estimateSizes } from "./core/estimate";
 import { applyDrawnEdge, applyDrop } from "./core/drop";
 import { ACTIONS } from "./core/keymap";
 import type { Spacing } from "./core/layout";
@@ -32,8 +33,9 @@ import { buildForest, layoutOf, type Issue } from "./core/model";
 import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll } from "./core/ops";
 import { canvasOpml } from "./core/opml";
 import { imageSize, isImagePath, parseEmbed, type EmbedResolver, type ResolvedEmbed } from "./core/media";
+import { noteOutline } from "./core/note";
 import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
-import { place, prepare, treeNodeIds } from "./core/pipeline";
+import { commit, place, prepare, treeNodeIds } from "./core/pipeline";
 import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
 import type { CanvasData, LayoutMode } from "./core/types";
 import { animation } from "./adapter/animate";
@@ -143,6 +145,16 @@ export default class CanvasMindmapPlugin extends Plugin {
 		this.registerLayoutCommands();
 		this.registerOutlineCommands();
 		this.addCommand({ id: "new-mindmap", name: "New mind map", callback: () => void this.createMindmap() });
+		this.addCommand({
+			id: "mindmap-from-note",
+			name: "Create mind map from this note",
+			checkCallback: (checking) => {
+				const file = this.app.workspace.getActiveFile();
+				if (!file || file.extension !== "md") return false;
+				if (!checking) void this.createFromNote(file);
+				return true;
+			},
+		});
 		this.addCommand({
 			id: "convert-canvas",
 			name: "Convert canvas to mind map",
@@ -277,8 +289,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 	 * Find the vault files that the outline's embeds name, as Obsidian resolves links from the
 	 * canvas, with each image's pixel size so its file node gets the image's shape.
 	 */
-	private async embedResolver(canvas: InternalCanvas, items: OutlineItem[]): Promise<EmbedResolver> {
-		const source = canvas.view.file?.path ?? "";
+	private async embedResolver(source: string, items: OutlineItem[]): Promise<EmbedResolver> {
 		const found = new Map<string, ResolvedEmbed>();
 		const visit = async (item: OutlineItem): Promise<void> => {
 			const embed = parseEmbed(item.text);
@@ -304,7 +315,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 
 	/** Add an outline under a node as one undo step, then fit the new nodes to their text. */
 	private async pasteOutline(canvas: InternalCanvas, parentId: string, items: OutlineItem[]): Promise<void> {
-		const resolveEmbed = await this.embedResolver(canvas, items);
+		const resolveEmbed = await this.embedResolver(canvas.view.file?.path ?? "", items);
 		if (!canvas.nodes.has(parentId)) return;
 		const before = new Set(canvas.nodes.keys());
 		const root = buildForest(readData(canvas)).nodes.get(parentId)?.root;
@@ -516,6 +527,30 @@ export default class CanvasMindmapPlugin extends Plugin {
 		if (!leaf) return;
 		if (!existing) await leaf.setViewState({ type: STYLE_PANEL_VIEW, active: true });
 		await this.app.workspace.revealLeaf(leaf);
+	}
+
+	/**
+	 * A mind map of a note, next to it: a branch for each heading linking back to its section, with
+	 * the section's lists under it. Written with estimated sizes, as the command-line tool writes
+	 * one, so the map is fitted to its text when it opens.
+	 */
+	private async createFromNote(note: TFile): Promise<void> {
+		const path = this.freePath(note.path.replace(/\.md$/i, ".canvas"), "canvas");
+		const top = noteOutline(await this.app.vault.cachedRead(note), this.app.metadataCache.fileToLinktext(note, path, true));
+		if (top.children.length === 0) {
+			new Notice("This note has nothing to make branches from: no headings (besides a title) and no bulleted lists.");
+			return;
+		}
+		// Embeds are found as the note finds them.
+		const resolveEmbed = await this.embedResolver(note.path, top.children);
+		const made = newMindmap({ text: top.text, layout: this.settings.defaultLayout });
+		const data = commit(
+			made.data,
+			(d) => pasteOutline(setTheme(d, this.settings.defaultTheme), made.focus as string, top.children, { resolveEmbed }).data,
+			{ estimated: true, sizes: (d, ids) => estimateSizes(d, ids), style: this.styleOptions(), spacing: this.spacing() },
+		);
+		const file = await this.app.vault.create(path, JSON.stringify(data, null, "\t"));
+		await this.app.workspace.getLeaf("tab").openFile(file, { active: true });
 	}
 
 	private async createMindmap(): Promise<void> {

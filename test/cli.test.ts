@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { add, convert, create, outline, relayout, validate } from "../src/cli/commands";
+import { add, convert, create, createFromNote, outline, relayout, validate } from "../src/cli/commands";
+import { noteHeadings } from "../src/core/note";
 import { estimateSizes } from "../src/core/estimate";
 import { sequentialIds } from "../src/core/ids";
 import { layoutNames } from "../src/core/layout";
@@ -352,6 +353,43 @@ describe("relayout", () => {
 	});
 });
 
+describe("create from a note", () => {
+	const NOTE = "# Trip\n\n- Soon\n\n## Places: Japan\n\nProse.\n\n- Kyoto\n\n## Budget\n";
+
+	it("makes a branch per heading linking to its section, and validates the links against the note", () => {
+		const result = createFromNote(NOTE, "Trip");
+		expect(result).toMatchObject({ exitCode: 0, stderr: "" });
+		const data = result.data as CanvasData;
+		expect(outline(data).stdout).toBe(
+			["- **[[Trip]]**", "\t- Soon", "\t- Places: Japan [[Trip#Places Japan|↗]]", "\t\t- Kyoto", "\t- Budget [[Trip#Budget|↗]]"].join("\n"),
+		);
+		const headingsOf = (note: string) => (note === "Trip" ? noteHeadings(NOTE) : null);
+		expect(validate(data, { headingsOf }).exitCode).toBe(0);
+	});
+
+	it("is what pasting the note's outline into a new map makes", () => {
+		const fromNote = createFromNote(NOTE, "Trip", { newId: sequentialIds() }).data;
+		const outlineText = outline(fromNote as CanvasData).stdout;
+		expect(create(outlineText, { newId: sequentialIds() }).data).toEqual(fromNote);
+	});
+
+	it("refuses a note with nothing to branch, and unknown themes", () => {
+		expect(createFromNote("Just prose.", "N").exitCode).toBe(2);
+		expect(createFromNote(NOTE, "Trip", { theme: "nope" }).exitCode).toBe(2);
+	});
+
+	it("reports links to headings or notes that aren't there", () => {
+		const data = made("- **[[Trip]]**\n\t- Gone [[Trip#Gone|↗]]\n\t- Other [[Elsewhere#A]]\n\t- Block [[Trip#^abc]]");
+		const result = validate(data, { headingsOf: (note) => (note === "Trip" ? noteHeadings(NOTE) : null) });
+		expect(result.exitCode).toBe(1);
+		expect(result.stdout).toContain('links to the heading "Gone", which "Trip" doesn\'t have');
+		expect(result.stdout).toContain('links to the note "Elsewhere", which isn\'t in the vault');
+		expect(result.stdout.split("\n")).toHaveLength(2);
+		// Without a vault, links aren't checked.
+		expect(validate(data).exitCode).toBe(0);
+	});
+});
+
 describe("the bundled tool", () => {
 	const repo = fileURLToPath(new URL("..", import.meta.url));
 	let folder: string;
@@ -412,6 +450,34 @@ describe("the bundled tool", () => {
 		expect(loose.status).toBe(0);
 		expect(loose.stderr).toContain("--vault");
 		expect(run(["create", "--outline", "-", "-o", "named.canvas", "--vault", "vault"], list)).toMatchObject({ status: 0, stderr: "" });
+	});
+
+	it("makes a map from a note in the vault, and checks its links", () => {
+		mkdirSync(join(folder, "notes/.obsidian"), { recursive: true });
+		mkdirSync(join(folder, "notes/A"), { recursive: true });
+		mkdirSync(join(folder, "notes/B"), { recursive: true });
+		writeFileSync(join(folder, "notes/Trip.md"), "# Trip\n## Places\n- Kyoto\n");
+		const made = run(["create", "--note", "notes/Trip.md", "-o", "notes/Trip.canvas"]);
+		expect(made).toMatchObject({ status: 0, stderr: "" });
+		expect(run(["outline", "notes/Trip.canvas"]).stdout).toBe("- **[[Trip]]**\n\t- Places [[Trip#Places|↗]]\n\t\t- Kyoto\n");
+		expect(run(["validate", "notes/Trip.canvas"]).status).toBe(0);
+
+		// The heading is renamed in the note: validate reports the link.
+		writeFileSync(join(folder, "notes/Trip.md"), "# Trip\n## Cities\n");
+		const stale = run(["validate", "notes/Trip.canvas"]);
+		expect(stale.status).toBe(1);
+		expect(stale.stdout).toContain('"Places"');
+
+		// Two notes with one name: the link names the note by its path.
+		writeFileSync(join(folder, "notes/A/Plan.md"), "## One\n## Two\n");
+		writeFileSync(join(folder, "notes/B/Plan.md"), "## Two\n");
+		expect(run(["create", "--note", "notes/A/Plan.md", "-o", "notes/Plan.canvas"]).status).toBe(0);
+		expect(run(["outline", "notes/Plan.canvas"]).stdout).toBe("- **[[A/Plan]]**\n\t- One [[A/Plan#One|↗]]\n\t- Two [[A/Plan#Two|↗]]\n");
+		expect(run(["validate", "notes/Plan.canvas"]).status).toBe(0);
+
+		expect(run(["create", "--note", "notes/Trip.md", "--outline", "-", "-o", "x.canvas"], "- A").status).toBe(2);
+		expect(run(["create", "--note", "notes/Trip.md", "--root", "R", "-o", "x.canvas"]).status).toBe(2);
+		expect(run(["create", "--note", "notes/None.md", "-o", "x.canvas"]).status).toBe(2);
 	});
 
 	it("leaves a canvas it can't convert untouched", () => {

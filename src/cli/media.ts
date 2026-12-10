@@ -8,9 +8,10 @@
  * name), the one nearest the canvas winning. Matching ignores case, as Obsidian's does.
  */
 
-import { closeSync, existsSync, openSync, readdirSync, readSync, statSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { imageSize, isImagePath, type EmbedRef, type EmbedResolver, type ResolvedEmbed } from "../core/media";
+import { noteHeadings, type NoteHeading } from "../core/note";
 
 /** The nearest folder at or above `from` that holds `.obsidian`, or null. */
 export function findVault(from: string): string | null {
@@ -117,5 +118,33 @@ export function vaultResolver(vault: string, canvasPath: string): EmbedResolver 
 		if (path === null) return null;
 		const natural = isImagePath(path) ? readImageSize(join(vault, ...path.split("/"))) : undefined;
 		return natural ? { path, natural } : { path };
+	};
+}
+
+/**
+ * The text that names the note at `notePath` in a link: its name, or its path from the vault's top
+ * when another note shares the name. Outside a vault, its name.
+ */
+export function noteLinkText(vault: string | null, notePath: string): string {
+	const name = basename(notePath).replace(/\.md$/i, "");
+	if (vault === null) return name;
+	const inVault = relative(vault, resolve(notePath)).split(sep).join("/");
+	if (inVault.startsWith("../")) return name;
+	const lower = `${name.toLowerCase()}.md`;
+	const shared = listFiles(vault).filter((f) => (f.includes("/") ? f.slice(f.lastIndexOf("/") + 1) : f).toLowerCase() === lower).length > 1;
+	return shared ? inVault.replace(/\.md$/i, "") : name;
+}
+
+/** The headings of the note a link names, found as an embed's file is, or null if it isn't a note in the vault. */
+export function vaultHeadings(vault: string, canvasPath: string): (note: string) => NoteHeading[] | null {
+	const find = vaultResolver(vault, canvasPath);
+	return (note) => {
+		const found = find({ link: note });
+		if (!found || !/\.md$/i.test(found.path)) return null;
+		try {
+			return noteHeadings(readFileSync(join(vault, ...found.path.split("/")), "utf8"));
+		} catch {
+			return null;
+		}
 	};
 }

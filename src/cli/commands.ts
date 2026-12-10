@@ -12,6 +12,7 @@ import { buildForest, isMindmap, subtreeIds, type Forest } from "../core/model";
 import type { EmbedResolver } from "../core/media";
 import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll, type OpOptions, type PasteOptions } from "../core/ops";
 import { canvasOpml } from "../core/opml";
+import { hasHeading, noteOutline, sectionLinks, type NoteHeading } from "../core/note";
 import { nodeOutlineText, parseOutline, type OutlineItem } from "../core/outline";
 import { commit, type Edit } from "../core/pipeline";
 import { adoptColors, bakeColors, BUILTIN_THEMES, DEFAULT_THEME, resolveStyles, setTheme, textMetrics, themeOf } from "../core/style";
@@ -131,9 +132,22 @@ export function create(outlineText: string, options: CreateOptions = {}): Result
 		);
 	}
 	const top = items[0] as OutlineItem;
-	const rootText = options.root ?? top.text;
-	const children = options.root === undefined ? top.children : items;
+	return build(options.root ?? top.text, options.root === undefined ? top.children : items, options);
+}
 
+/**
+ * Make a mind map from a note: a branch for each heading, linking back to its section, with the
+ * section's lists under it (`noteOutline`). `note` is the link text that names the note from the map.
+ */
+export function createFromNote(markdown: string, note: string, options: StyleChoice & PasteOptions = {}): Result {
+	const bad = badChoice(options);
+	if (bad) return bad;
+	const top = noteOutline(markdown, note);
+	if (top.children.length === 0) return failed("The note has nothing to make branches from: no headings (besides a title) and no bulleted lists.", 2);
+	return build(top.text, top.children, options);
+}
+
+function build(rootText: string, children: OutlineItem[], options: StyleChoice & PasteOptions): Result {
 	const { newId } = options;
 	const { resolveEmbed, missing } = tracked(options.resolveEmbed);
 	const made = newMindmap({ text: rootText, layout: options.layout ?? DEFAULT_LAYOUT, newId });
@@ -319,8 +333,29 @@ export function outline(data: CanvasData, options: OutlineOptions = {}): Result 
 // ---------------------------------------------------------------------------
 // Checking
 
-/** Report anything the plugin would have to repair. */
-export function validate(data: CanvasData): Result {
+export interface ValidateOptions {
+	/** The headings of the note a link names, or null if there is no such note. Without it, links to headings aren't checked. */
+	headingsOf?: (note: string) => readonly NoteHeading[] | null;
+}
+
+/** Links to a note's heading (`[[Note#Heading|↗]]`) that lead nowhere. */
+function brokenSectionLinks(data: CanvasData, headingsOf: NonNullable<ValidateOptions["headingsOf"]>): string[] {
+	const problems: string[] = [];
+	for (const node of data.nodes) {
+		if (node.type !== "text" || typeof node.text !== "string") continue;
+		for (const link of sectionLinks(node.text)) {
+			if (link.note === "") continue;
+			const headings = headingsOf(link.note);
+			const where = `Node ${node.id} ("${oneLine(node.text)}")`;
+			if (headings === null) problems.push(`${where} links to the note "${link.note}", which isn't in the vault.`);
+			else if (!hasHeading(headings, link.heading)) problems.push(`${where} links to the heading "${link.heading}", which "${link.note}" doesn't have.`);
+		}
+	}
+	return problems;
+}
+
+/** Report anything the plugin would have to repair, and links to headings that lead nowhere. */
+export function validate(data: CanvasData, options: ValidateOptions = {}): Result {
 	if (!isMindmap(data)) return failed(NOT_A_MINDMAP, 2);
 	const forest = buildForest(data);
 	const problems = forest.issues.map((issue) => issue.message);
@@ -344,6 +379,8 @@ export function validate(data: CanvasData): Result {
 	const uncoloured =
 		baked.nodes.filter((n) => n.color !== nodeColors.get(n.id)).length + baked.edges.filter((e) => e.color !== edgeColors.get(e.id)).length;
 	if (uncoloured > 0) problems.push(`${count(uncoloured, "node or edge lacks", "nodes and edges lack")} the theme's colour. \`mindmap relayout\` writes the colours.`);
+
+	if (options.headingsOf) problems.push(...brokenSectionLinks(data, options.headingsOf));
 
 	if (problems.length > 0) return { stdout: problems.join("\n"), stderr: "", exitCode: 1 };
 	return done({ stdout: `Valid mind map: ${count(forest.nodes.size, "node")} in ${count(forest.roots.length, "tree")}.` });

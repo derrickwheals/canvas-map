@@ -155,6 +155,69 @@ if (process.argv.includes("--calibrate")) {
 	process.exit(ok ? 0 : 1);
 }
 
+// A mind map made from a note: a branch per heading, each linking back to its section.
+function noteChecks() {
+	const note = "# E2E note\n\n- Intro point\n\nProse left out.\n\n## Places: Japan\n\n- Kyoto\n- Osaka\n\n## Budget\n";
+	const r = JSON.parse(evalInApp(`(async () => {
+		const { sleep, canvas } = mmE2E;
+		await mmE2E.begin();
+		try {
+			const md = await app.vault.create("E2E note.md", ${JSON.stringify(note)});
+			await app.workspace.getLeaf(false).openFile(md, { active: true });
+			await sleep(300);
+			const ran = app.commands.executeCommandById("canvas-map:mindmap-from-note");
+			let c = null;
+			for (let i = 0; i < 100 && !(c = canvas())?.view.file?.path.startsWith("E2E note"); i++) await sleep(50);
+			// Wait for the plugin to fit the estimated nodes.
+			for (let i = 0; i < 100 && c.getData().nodes.some((n) => n.mindmap?.estimated); i++) await sleep(50);
+			await sleep(500);
+			const data = c.getData();
+			const file = c.view.file.path;
+			const anchors = [...c.wrapperEl.querySelectorAll("a.internal-link")].map((a) => a.getAttribute("data-href"));
+			const offered = !!app.commands.findCommand("canvas-map:mindmap-from-note").checkCallback(true);
+			// Follow the ↗ link as Obsidian does, and see which line it opens at.
+			const leaf = app.workspace.getLeaf("tab");
+			await leaf.openFile(md, { eState: { subpath: "#Places Japan" } });
+			await sleep(400);
+			const line = leaf.view.editor?.getCursor().line ?? null;
+			leaf.detach();
+			// Close the map and let its last save land, so clean-up deletes it for good.
+			c.view.leaf.detach();
+			await sleep(800);
+			return JSON.stringify({
+				ok: true, ran, file, offered, line, anchors,
+				texts: data.nodes.map((n) => n.text),
+				estimated: data.nodes.filter((n) => n.mindmap?.estimated).length,
+				edges: data.edges.length,
+			});
+		} catch (e) {
+			return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+		} finally {
+			await mmE2E.end();
+		}
+	})()`, 60000));
+	if (!r.ok) return [["note: makes a mind map from a note", false, r.error]];
+	return [
+		["note: the command makes a map next to the note", r.ran === true && r.file === "E2E note.canvas", r],
+		[
+			"note: the root links to the note, each heading links to its section, lists go under them",
+			["**[[E2E note]]**", "Intro point", "Places: Japan [[E2E note#Places Japan|↗]]", "Kyoto", "Osaka", "Budget [[E2E note#Budget|↗]]"].every((t) => r.texts.includes(t)) && r.texts.length === 6 && r.edges === 5,
+			r.texts,
+		],
+		["note: the map is fitted to its text when it opens", r.estimated === 0, r.estimated],
+		["note: the links render as internal links", r.anchors.includes("E2E note#Places Japan") && r.anchors.includes("E2E note"), r.anchors],
+		["note: a section link opens the note at its heading", r.line === 6, r.line],
+		["note: the command isn't offered with a canvas in front", r.offered === false, r.offered],
+	];
+}
+
+if (process.argv.includes("--only=note")) {
+	const results = noteChecks();
+	for (const [name, pass, detail] of results) console.log(`${pass ? "PASS" : "FAIL"}  ${name}${pass ? "" : `\n      ${JSON.stringify(detail)}`}`);
+	cleanUp();
+	process.exit(results.every(([, pass]) => pass) ? 0 : 1);
+}
+
 const scenario = `(async () => {
 	const { key, type, state, outline, sleep, editorReady } = mmE2E;
 	await mmE2E.begin();
@@ -427,6 +490,7 @@ checks.push(
 	["media: a resized file node keeps its size through a re-layout", media.relaid.file?.width === 600 && media.relaid.file.height === 300, media.relaid],
 	["media: a text node with an embed keeps its size through a re-layout", media.relaid.inline?.width === 420 && media.relaid.inline.height === 380, media.relaid],
 );
+checks.push(...noteChecks());
 
 // Phase 5: drag and drop. Dropping a node onto another reparents it, onto a sibling's edge
 // reorders it, and into empty space pins it; an edge drawn with Alt makes a tree edge, one drawn

@@ -7,6 +7,7 @@ Turn an Obsidian canvas into a keyboard-first mind map. Press Tab for a child an
 ## Getting started
 
 - Run **New mind map** from the command palette. It creates a canvas with a root node, ready to type in.
+- Or, with a note open, run **Create mind map from this note**. It makes a map next to the note, named after it: the root links to the note, each heading becomes a branch that ends with a ↗ link back to its section (`Places [[Trip#Places|↗]]`), and each section's bulleted lists hang under its heading. Prose, tables, quotes and code are left out. A first heading that is the note's title is the root, not a branch.
 - Or open an existing canvas and run **Convert canvas to mind map**. This works when the canvas is already one or more trees. Ordinary canvases are never changed unless you convert them.
 
 A mind-map canvas holds only trees. Every node belongs to one, and a node with no edges is a tree of its own that you can grow with Tab.
@@ -68,6 +69,7 @@ The `mindmap` command creates, reads and extends mind maps from Markdown bullete
 
 ```bash
 node dist/cli/mindmap.mjs create --outline plan.md -o Plan.canvas      # a new map from a list ("-" reads standard input)
+node dist/cli/mindmap.mjs create --note Trip.md -o Trip.canvas         # a new map from a note's headings, linking back to them
 node dist/cli/mindmap.mjs outline Plan.canvas --ids                    # print a map as a list, with node ids
 node dist/cli/mindmap.mjs outline Plan.canvas --opml > Plan.opml       # print a map as OPML (--title sets its title)
 node dist/cli/mindmap.mjs add Plan.canvas --under "Budget" --outline - # add a list under a node, by text or id
@@ -76,6 +78,8 @@ node dist/cli/mindmap.mjs relayout Plan.canvas --layout right          # lay out
 node dist/cli/mindmap.mjs relayout Plan.canvas --unpin                 # lay out again, releasing pinned nodes
 node dist/cli/mindmap.mjs validate Plan.canvas                         # check the map; exits non-zero on problems
 ```
+
+`validate` also checks links to a note's heading, such as `[[Trip#Places|↗]]`, when the map is in a vault: it reports a link whose note isn't in the vault, or whose heading the note no longer has (renamed headings are the usual cause).
 
 `node dist/cli/mindmap.mjs help` lists every option. The command only adds to a map: delete, rename and move nodes in Obsidian.
 

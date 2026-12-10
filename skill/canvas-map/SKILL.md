@@ -31,11 +31,12 @@ If there is no Node, or none of the three works, don't write the canvas by hand.
 
 ```
 mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--vault <dir>] [--force]
+mindmap create   --note <note.md> -o <map.canvas> [--layout <name>] [--theme <id>] [--vault <dir>] [--force]
 mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
 mindmap add      <map.canvas> --under <id|text> --outline <file|-> [--vault <dir>]
 mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
 mindmap relayout <map.canvas> [--layout <name>] [--theme <id>] [--unpin]
-mindmap validate <map.canvas>
+mindmap validate <map.canvas> [--vault <dir>]
 ```
 
 `-` reads the outline from standard input, so no temporary file is needed:
@@ -67,6 +68,14 @@ Embedded files are looked up in the vault, the nearest folder above the map hold
 - **Images, PDFs and other attachments get an item of their own**: `- ![[diagram.png]]`, `- ![[report.pdf]]` (`#page=3` for a page), nothing else on the line. The tool makes each a file node, a card that shows the image or PDF at a usable size. Put it under the topic it illustrates, with the topic as a separate label item. **Never put an embed inside a label** (`- Diagram ![[diagram.png]]`): that makes a text node, and the image shows cramped in it.
 - Write the embed as the source note does (the file name is enough); the tool finds the file in the vault. If it reports that an embedded file isn't in the vault, use the path from the vault's top, or ask, rather than moving the embed into a label.
 - Mind maps read best with short labels (a few words), 3 to 7 main branches and 2 to 4 levels. Put detail in deeper nodes rather than long sentences.
+
+## Maps made from a note
+
+A map of a note links back to it: the root is `**[[Note]]**`, and every node that stands for a section of the note ends with a link to that heading, ` [[Note#Heading|↗]]`. Detail nodes under a section carry no link. Write the note's name as a link would (its name, or its path from the vault's top if another note shares the name), and the heading as the note has it, with `#`, `|`, `^`, `:`, `[` and `]` replaced by spaces.
+
+- **The note's own structure is wanted** ("turn the headings of X into a map"): `mindmap create --note X.md -o X.canvas`. Each heading becomes a branch with its link, each section's bulleted lists go under it, and a first heading that is the note's title becomes the root. Prose is left out.
+- **A summary is wanted** ("make a mind map of X"): write the outline yourself with short labels, as usual, and add the links. A label can be a summary of its heading (`Core idea [[X#Unhobbling agent harnesses|↗]]`): the link still names the heading as the note has it.
+- `validate` checks every `[[Note#Heading]]` link against the note when the map is in a vault. If it reports one, fix the heading in the outline; don't drop the link.
 
 ## Changing an existing map
 

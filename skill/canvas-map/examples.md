@@ -35,23 +35,21 @@ Then tell the user the file's path.
 
 ## 2. "Turn the headings of Projects/Launch plan.md into a mind map"
 
-Read the note. Make each heading an item, nested by heading level, under one root for the note. Headings aren't a list, so don't pass the note to the tool as it is. Drop the `#` marks, and add nothing the note doesn't say unless asked.
-
-For a note with `# Launch plan`, `## Audience`, `## Channels`, `### Email`, `### Social` and `## Risks`:
+The note's structure is what is wanted, so let the tool read the note. Each heading becomes a branch ending with a link back to its section, and each section's bulleted lists go under it.
 
 ```bash
-mindmap create --outline - -o "Projects/Launch plan.canvas" <<'EOF'
-- [[Launch plan]]
-	- Audience
-	- Channels
-		- Email
-		- Social
-	- Risks
-EOF
+mindmap create --note "Projects/Launch plan.md" -o "Projects/Launch plan.canvas"
+mindmap outline "Projects/Launch plan.canvas"
+# - **[[Launch plan]]**
+# 	- Audience [[Launch plan#Audience|↗]]
+# 	- Channels [[Launch plan#Channels|↗]]
+# 		- Email [[Launch plan#Email|↗]]
+# 		- Social [[Launch plan#Social|↗]]
+# 	- Risks [[Launch plan#Risks|↗]]
 mindmap validate "Projects/Launch plan.canvas"
 ```
 
-If the note has several top-level headings and no title, use `--root "<note name>"`.
+If the note has nothing but prose under its title, the tool refuses; summarise it as in example 4 instead.
 
 ## 3. "Add a branch about accommodation to my trip map"
 
@@ -76,24 +74,24 @@ A new main branch goes under the root. To add to an existing branch, name that n
 
 ## 4. "Make a mind map of Projects/Site redesign.md, with its images and the PDF"
 
-Read the note and keep its embeds. Each image or attachment becomes an item of its own, holding only the embed, under the topic it belongs to. Don't put the embed in a label, and don't drop it.
+Read the note, summarise each section in short labels, and link each section's node back to its heading with ` [[Site redesign#Heading|↗]]`. Keep the note's embeds. Each image or attachment becomes an item of its own, holding only the embed, under the topic it belongs to. Don't put the embed in a label, and don't drop it.
 
 For a note with `## Current site` and `![[homepage-2025.png]]`, `## New design` with `![[wireframe.png]]` and `![[mobile-wireframe.png|300]]`, and `## Brief` with `![[Redesign brief.pdf]]`:
 
 ```bash
 mindmap create --outline - -o "Projects/Site redesign.canvas" <<'EOF'
-- [[Site redesign]]
-	- Current site
+- **[[Site redesign]]**
+	- Current site [[Site redesign#Current site|↗]]
 		- ![[homepage-2025.png]]
-	- New design
+	- New design [[Site redesign#New design|↗]]
 		- Desktop
 			- ![[wireframe.png]]
 		- Mobile
 			- ![[mobile-wireframe.png|300]]
-	- Brief
+	- Brief [[Site redesign#Brief|↗]]
 		- ![[Redesign brief.pdf]]
 EOF
 mindmap validate "Projects/Site redesign.canvas"
 ```
 
-The tool finds each file in the vault and makes it a file node, shaped like the image or as a page for the PDF. If it says a file isn't in the vault, check the name in the note; for a name two files share, use the path from the vault's top (`![[Projects/Assets/wireframe.png]]`).
+`validate` checks the ↗ links against the note's headings. The tool finds each file in the vault and makes it a file node, shaped like the image or as a page for the PDF. If it says a file isn't in the vault, check the name in the note; for a name two files share, use the path from the vault's top (`![[Projects/Assets/wireframe.png]]`).
