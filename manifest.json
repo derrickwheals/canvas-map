@@ -1,7 +1,7 @@
 {
 	"id": "canvas-map",
 	"name": "Canvas Map",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"minAppVersion": "1.15.1",
 	"description": "Turn a canvas into a keyboard-first mind map: Tab for a child, Enter for a sibling.",
 	"author": "Derrick Wheals",
