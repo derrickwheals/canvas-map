@@ -31,6 +31,7 @@ import type { Spacing } from "./core/layout";
 import { buildForest, layoutOf, type Issue } from "./core/model";
 import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll } from "./core/ops";
 import { canvasOpml } from "./core/opml";
+import { imageSize, isImagePath, parseEmbed, type EmbedResolver, type ResolvedEmbed } from "./core/media";
 import { canvasOutline, parseOutline, subtreeOutline, type OutlineItem } from "./core/outline";
 import { place, prepare, treeNodeIds } from "./core/pipeline";
 import { adoptColors, BUILTIN_THEMES, restyle, setTheme, themeOf, type StyleOptions, type Theme } from "./core/style";
@@ -269,18 +270,49 @@ export default class CanvasMindmapPlugin extends Plugin {
 		if (!items) return;
 		event.preventDefault();
 		event.stopImmediatePropagation();
-		this.pasteOutline(canvas, node.id, items);
+		void this.pasteOutline(canvas, node.id, items);
 	};
 
+	/**
+	 * Find the vault files that the outline's embeds name, as Obsidian resolves links from the
+	 * canvas, with each image's pixel size so its file node gets the image's shape.
+	 */
+	private async embedResolver(canvas: InternalCanvas, items: OutlineItem[]): Promise<EmbedResolver> {
+		const source = canvas.view.file?.path ?? "";
+		const found = new Map<string, ResolvedEmbed>();
+		const visit = async (item: OutlineItem): Promise<void> => {
+			const embed = parseEmbed(item.text);
+			if (embed && !found.has(embed.link)) {
+				const file = this.app.metadataCache.getFirstLinkpathDest(embed.link, source);
+				if (file) {
+					let natural: ResolvedEmbed["natural"];
+					if (isImagePath(file.path)) {
+						try {
+							natural = imageSize(new Uint8Array(await this.app.vault.readBinary(file))) ?? undefined;
+						} catch {
+							natural = undefined;
+						}
+					}
+					found.set(embed.link, natural ? { path: file.path, natural } : { path: file.path });
+				}
+			}
+			for (const child of item.children) await visit(child);
+		};
+		for (const item of items) await visit(item);
+		return (embed) => found.get(embed.link) ?? null;
+	}
+
 	/** Add an outline under a node as one undo step, then fit the new nodes to their text. */
-	private pasteOutline(canvas: InternalCanvas, parentId: string, items: OutlineItem[]): void {
+	private async pasteOutline(canvas: InternalCanvas, parentId: string, items: OutlineItem[]): Promise<void> {
+		const resolveEmbed = await this.embedResolver(canvas, items);
+		if (!canvas.nodes.has(parentId)) return;
 		const before = new Set(canvas.nodes.keys());
 		const root = buildForest(readData(canvas)).nodes.get(parentId)?.root;
 		let focus: string | null = null;
 		const changed = this.change(
 			canvas,
 			(d) => {
-				const result = pasteOutline(normalize(d).data, parentId, items);
+				const result = pasteOutline(normalize(d).data, parentId, items, { resolveEmbed });
 				focus = result.focus;
 				return result.data;
 			},
@@ -320,7 +352,7 @@ export default class CanvasMindmapPlugin extends Plugin {
 					navigator.clipboard.readText().then(
 						(text) => {
 							const items = parseOutline(text);
-							if (items) this.pasteOutline(canvas, node.id, items);
+							if (items) void this.pasteOutline(canvas, node.id, items);
 							else new Notice("The clipboard doesn't hold a bulleted list.");
 						},
 						() => new Notice("Couldn't read the clipboard."),

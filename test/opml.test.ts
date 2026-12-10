@@ -63,7 +63,7 @@ describe("canvasOpml", () => {
 		Object.assign(kyoto, { type: "file", file: "Kyoto.md", subpath: "#Temples", text: undefined });
 		const opml = canvasOpml(data);
 		expect(opml).toContain('<outline text="https://example.com/?a=1&amp;b=2" type="link" url="https://example.com/?a=1&amp;b=2"/>');
-		expect(opml).toContain('<outline text="[[Kyoto.md#Temples]]"/>');
+		expect(opml).toContain('<outline text="![[Kyoto.md#Temples]]"/>');
 	});
 
 	it("is well-formed XML that reads back to the same tree", () => {

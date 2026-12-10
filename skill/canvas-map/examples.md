@@ -73,3 +73,27 @@ mindmap validate "Trip.canvas"
 ```
 
 A new main branch goes under the root. To add to an existing branch, name that node instead and leave the branch's own label out of the list.
+
+## 4. "Make a mind map of Projects/Site redesign.md, with its images and the PDF"
+
+Read the note and keep its embeds. Each image or attachment becomes an item of its own, holding only the embed, under the topic it belongs to. Don't put the embed in a label, and don't drop it.
+
+For a note with `## Current site` and `![[homepage-2025.png]]`, `## New design` with `![[wireframe.png]]` and `![[mobile-wireframe.png|300]]`, and `## Brief` with `![[Redesign brief.pdf]]`:
+
+```bash
+mindmap create --outline - -o "Projects/Site redesign.canvas" <<'EOF'
+- [[Site redesign]]
+	- Current site
+		- ![[homepage-2025.png]]
+	- New design
+		- Desktop
+			- ![[wireframe.png]]
+		- Mobile
+			- ![[mobile-wireframe.png|300]]
+	- Brief
+		- ![[Redesign brief.pdf]]
+EOF
+mindmap validate "Projects/Site redesign.canvas"
+```
+
+The tool finds each file in the vault and makes it a file node, shaped like the image or as a page for the PDF. If it says a file isn't in the vault, check the name in the note; for a name two files share, use the path from the vault's top (`![[Projects/Assets/wireframe.png]]`).

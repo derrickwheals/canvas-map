@@ -54,7 +54,13 @@ The colours are also written into the file's standard `color` fields, so the map
 - Paste a Markdown bulleted list onto a selected node to add it as a subtree.
 - **Copy selected subtree as Markdown outline** copies a branch as a list.
 - **Export mind map to a note** writes every tree to a new note next to the canvas.
-- **Export mind map as OPML** writes every tree to an OPML file next to the canvas, named after it, for outliners and other mind map apps. Each node becomes an `outline` element whose `text` is the node's text (a file node as its `[[wikilink]]`, a link node as its URL, with `type="link"`), and folded branches are included.
+- **Export mind map as OPML** writes every tree to an OPML file next to the canvas, named after it, for outliners and other mind map apps. Each node becomes an `outline` element whose `text` is the node's text (a file node as its `![[embed]]`, a link node as its URL, with `type="link"`), and folded branches are included.
+
+## Images, PDFs and other files
+
+A list item that is only an embed, such as `- ![[diagram.png]]`, `- ![[report.pdf#page=3]]` or `- ![](Attachments/photo.jpg)`, becomes a file node: a standard canvas card that shows the image, the PDF or the note. Its children hang under it like any other node's. An image's card takes the image's shape, 400 wide (`![[diagram.png|250]]` asks for 250), and a PDF's is a page, 400 by 520. Resize a file node and it keeps that size; the plugin only fits text nodes to their text. When you paste a list in Obsidian, each file is found as Obsidian finds the embed's link from the canvas.
+
+Keep the embed on its own item. `- Diagram ![[diagram.png]]` stays a text node with the image inside its text. The plugin leaves such a node the size it is rather than fitting it, because the image loads after the text and fitting would shrink the node, but a file node is the better choice. Exported outlines write file nodes as `![[embeds]]`, so pasting an export back gives the same file nodes.
 
 ## Agents and scripts
 
@@ -72,6 +78,8 @@ node dist/cli/mindmap.mjs validate Plan.canvas                         # check t
 ```
 
 `node dist/cli/mindmap.mjs help` lists every option. The command only adds to a map: delete, rename and move nodes in Obsidian.
+
+Embeds in the list become file nodes, as above. The command looks each file up in the vault, the nearest folder above the map that holds `.obsidian` (or the folder `--vault` names), and refuses a list whose embeds name no file there, so a map never has a card that shows "not found". Outside a vault, it writes links as they are and says so.
 
 Only Obsidian can measure text, so the command guesses node sizes. When you open such a map, or when it changes while open, the plugin fits those nodes to their text and lays the map out again, as an undo step of its own. This needs the setting that fits nodes to their text to be on. A change you made in the last couple of seconds, which Obsidian hasn't saved yet, is lost if the command writes the same file.
 

@@ -59,7 +59,7 @@ describe("subtreeOutline and canvasOutline", () => {
 		if (!ramen || !kyoto) throw new Error("fixture");
 		ramen.text = "Ramen\nin Osaka";
 		Object.assign(kyoto, { type: "file", file: "Kyoto.md", subpath: "#Temples", text: undefined });
-		expect(canvasOutline(data)).toBe("- Trip\n\t- Food\n\t\t- Ramen\n\t\t  in Osaka\n\t- Places\n\t\t- [[Kyoto.md#Temples]]\n- Other");
+		expect(canvasOutline(data)).toBe("- Trip\n\t- Food\n\t\t- Ramen\n\t\t  in Osaka\n\t- Places\n\t\t- ![[Kyoto.md#Temples]]\n- Other");
 	});
 
 	it("round-trips through parseOutline", () => {

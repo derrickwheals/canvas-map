@@ -163,6 +163,15 @@ Observed in the running app, on the 81-edge calibration canvas.
 - When the edge scrolls into view, Obsidian draws it with its own `updatePath()`, so a `data-mm-edge-style` set on `lineGroupEl` beforehand is picked up then: the edge came out as an elbow with no error. The decorator therefore calls `updatePath()` only on edges that have a `path`.
 - A throw in the plugin's `onunload` leaves it half unloaded: `plugin:reload` then fails with `Attempting to register an existing view type "canvas-map-style"` until the vault is reloaded.
 
+## Found while adding file nodes for embeds (Obsidian 1.15.1)
+
+Observed in the running app through the media scenario of the e2e run.
+
+- A `file` node created through the plugin's paste (the canvas `importData` path) renders an image file as an `<img>` inside `node.nodeEl`. An 800 by 400 PNG loaded with `naturalWidth` 800.
+- The internal node for a file node has no string `text`, so the `Sizer` passes it over and layout keeps its size.
+- `node.resize({ width, height })` on an internal node, followed by `canvas.requestSave()`, changes its size in `getData()` the way a drag on the corner does. A file node resized like that, and a text node holding `![[image.png]]`, both kept the new size through "Lay out every tree".
+- `app.metadataCache.getFirstLinkpathDest(name, "")` finds a file written into the vault from outside within a moment of it appearing in `app.vault`.
+
 ## Not tested yet (needs a person at the keyboard)
 
 1. Typing by hand rather than through CDP. The e2e run now sends real key events through Chromium's input pipeline, including Tab, Enter, Shift+Enter and Escape while editing, and they all behave as designed. Esc keeps the node selected. A person still needs to try it.

@@ -12,6 +12,7 @@
 
 import { execFileSync, spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { crc32, deflateSync } from "node:zlib";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -351,6 +352,81 @@ if (!lay.ok) {
 		["one Cmd+Z puts the pin and its place back", lay.repinned.Papers.mindmap?.pinned === true && lay.repinned.Papers.x === lay.pinnedAt.x && lay.repinned.Papers.y === lay.pinnedAt.y, lay.repinned.Papers],
 	);
 }
+
+// Images and attachments: an outline item that is only an embed becomes a file node shaped like the
+// image, which keeps a size given by hand through a re-layout. A text node with an embed in it isn't
+// fitted either, so its size holds too. Runs before drag and drop, which stops the run (see
+// docs/development.md, Known issues).
+{
+	// A real 800x400 PNG, so Obsidian has an image to draw.
+	const chunk = (type, body) => {
+		const head = Buffer.alloc(8);
+		head.writeUInt32BE(body.length, 0);
+		head.write(type, 4, "ascii");
+		const crc = Buffer.alloc(4);
+		crc.writeUInt32BE(crc32(Buffer.concat([head.subarray(4), body])), 0);
+		return Buffer.concat([head, body, crc]);
+	};
+	const ihdr = Buffer.alloc(13);
+	ihdr.writeUInt32BE(800, 0);
+	ihdr.writeUInt32BE(400, 4);
+	ihdr.set([8, 2, 0, 0, 0], 8);
+	const row = Buffer.concat([Buffer.from([0]), Buffer.alloc(800 * 3, 0x5a)]);
+	const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", ihdr), chunk("IDAT", deflateSync(Buffer.concat(Array(400).fill(row)))), chunk("IEND", Buffer.alloc(0))]);
+	writeFileSync(join(vaultDir, "E2E media.png"), png);
+}
+const mediaScenario = `(async () => {
+	const { key, type, state, sleep, editorReady, boxes, canvas } = mmE2E;
+	await mmE2E.begin();
+	const frame = () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+	const settle = async () => { for (let i = 0; i < 4; i++) { await frame(); await sleep(50); } await sleep(300); };
+	try {
+		for (let i = 0; i < 100 && !app.metadataCache.getFirstLinkpathDest("E2E media.png", ""); i++) await sleep(50);
+		app.commands.executeCommandById("canvas-map:new-mindmap");
+		if (!(await editorReady())) throw new Error("the new map's root isn't being edited");
+		await type("Media");
+		await key("Escape"); await settle();
+		const c = canvas();
+		c.selectOnly(c.nodes.get(boxes()["Media"].id)); c.wrapperEl.focus();
+		const clip = new DataTransfer();
+		clip.setData("text/plain", "- Diagram\\n\\t- ![[E2E media.png]]\\n- Inline ![[E2E media.png]]");
+		c.wrapperEl.dispatchEvent(new ClipboardEvent("paste", { clipboardData: clip, bubbles: true, cancelable: true }));
+		await settle();
+		const find = () => {
+			const nodes = canvas().getData().nodes;
+			return { file: nodes.find((n) => n.type === "file"), inline: nodes.find((n) => n.text?.startsWith("Inline")) };
+		};
+		const pasted = find();
+		const img = canvas().nodes.get(pasted.file?.id)?.nodeEl?.querySelector("img");
+		for (let i = 0; i < 40 && img && !img.complete; i++) await sleep(50);
+		const shows = !!img && img.naturalWidth === 800;
+		// Resize both by hand, as dragging the corner does, then lay the map out again.
+		const resize = (id, size) => { const n = canvas().nodes.get(id); n.resize(size); n.render?.(); };
+		resize(pasted.file.id, { width: 600, height: 300 });
+		resize(pasted.inline.id, { width: 420, height: 380 });
+		canvas().requestSave(); await settle();
+		app.commands.executeCommandById("canvas-map:layout-canvas"); await settle();
+		const relaid = find();
+		const size = (n) => n && { width: n.width, height: n.height, file: n.file };
+		return JSON.stringify({ ok: true, file: state().file, pasted: { file: size(pasted.file), inline: size(pasted.inline) }, shows, relaid: { file: size(relaid.file), inline: size(relaid.inline) } });
+	} catch (e) {
+		return JSON.stringify({ ok: false, error: String(e && e.stack || e) });
+	} finally {
+		await mmE2E.end();
+	}
+})()`;
+const media = JSON.parse(evalInApp(mediaScenario, 60000));
+if (!media.ok) {
+	console.error(media.error);
+	cleanUp();
+	process.exit(1);
+}
+checks.push(
+	["media: an embed on its own item is pasted as a file node, shaped like the image", media.pasted.file?.file === "E2E media.png" && media.pasted.file.width === 400 && media.pasted.file.height === 200, media.pasted],
+	["media: the file node shows the image", media.shows, media],
+	["media: a resized file node keeps its size through a re-layout", media.relaid.file?.width === 600 && media.relaid.file.height === 300, media.relaid],
+	["media: a text node with an embed keeps its size through a re-layout", media.relaid.inline?.width === 420 && media.relaid.inline.height === 380, media.relaid],
+);
 
 // Phase 5: drag and drop. Dropping a node onto another reparents it, onto a sibling's edge
 // reorders it, and into empty space pins it; an edge drawn with Alt makes a tree edge, one drawn

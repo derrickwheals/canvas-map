@@ -24,6 +24,7 @@ import {
 	type IssueKind,
 	type TreeNode,
 } from "./model";
+import { mediaSize, parseEmbed, type EmbedResolver } from "./media";
 import type { OutlineItem } from "./outline";
 import {
 	DEFAULT_LAYOUT,
@@ -267,20 +268,24 @@ function provisionalPosition(
 	return { x, y: Math.round(parent.y + parent.height / 2 - height / 2) };
 }
 
-/** Insert a new empty text node as a child of `parentId` at `index`. Returns its id. */
-function insertNewNode(d: Draft, parentId: string, index: number | undefined, text: string, preferredSide?: BranchSide | null): string {
+/** What a new node holds: text, or a vault file (an image, a PDF, a note) at a given size. */
+type NewContent = string | { file: string; subpath?: string; width: number; height: number };
+
+/** Insert a new node (empty text by default) as a child of `parentId` at `index`. Returns its id. */
+function insertNewNode(d: Draft, parentId: string, index: number | undefined, content: NewContent, preferredSide?: BranchSide | null): string {
 	const parent = d.tree(parentId);
 	const isMain = parent.depth === 0;
 	const side = isMain ? d.mainSide(parentId, preferredSide) : parent.side;
 	const children = [...parent.children];
 	const at = clampIndex(index ?? children.length, children.length);
-	const { nodeWidth: width, nodeHeight: height } = DEFAULTS;
+	const { width, height } = typeof content === "string" ? { width: DEFAULTS.nodeWidth, height: DEFAULTS.nodeHeight } : content;
 	const { x, y } = provisionalPosition(d, parentId, children, at, side, width, height);
 
 	const id = d.freshId();
 	const mindmap: NodeMindmap = {};
 	if (isMain && parent.layout === "balanced" && side) mindmap.side = side;
-	d.addNode({ id, type: "text", text, x, y, width, height, mindmap });
+	if (typeof content === "string") d.addNode({ id, type: "text", text: content, x, y, width, height, mindmap });
+	else d.addNode({ id, type: "file", file: content.file, ...(content.subpath ? { subpath: content.subpath } : {}), x, y, width, height, mindmap });
 	d.addEdge({
 		id: d.freshId(),
 		fromNode: parentId,
@@ -302,17 +307,33 @@ export function addChild(data: CanvasData, parentId: string, options: OpOptions 
 	return d.result(id);
 }
 
+export interface PasteOptions extends OpOptions {
+	/** Finds the vault file an embed names. Without one, or when it finds none, the link is used as written. */
+	resolveEmbed?: EmbedResolver;
+}
+
+/** A file node's content for an item that is a single embed (`![[photo.png]]`), else its text. */
+function itemContent(text: string, resolve?: EmbedResolver): NewContent {
+	const embed = parseEmbed(text);
+	if (!embed) return text;
+	const found = resolve?.(embed) ?? null;
+	const file = found?.path ?? embed.link;
+	return { file, ...(embed.subpath ? { subpath: embed.subpath } : {}), ...mediaSize(file, embed, found?.natural) };
+}
+
 /**
  * Paste a Markdown outline (proposal 4.4): each item becomes a text node, appended under
- * `parentId` with the outline's nesting. Expands a collapsed parent. Selects the first new node.
+ * `parentId` with the outline's nesting. An item that is only an embed (`![[photo.png]]`,
+ * `![](file.pdf)`) becomes a file node instead, so the image or PDF shows at a usable size and is
+ * never fitted to text. Expands a collapsed parent. Selects the first new node.
  */
-export function pasteOutline(data: CanvasData, parentId: string, items: readonly OutlineItem[], options: OpOptions = {}): OpResult {
+export function pasteOutline(data: CanvasData, parentId: string, items: readonly OutlineItem[], options: PasteOptions = {}): OpResult {
 	const d = new Draft(data, options);
 	d.tree(parentId);
 	if (items.length === 0) return d.result(parentId);
 	let first: string | null = null;
 	const add = (parent: string, item: OutlineItem): void => {
-		const id = insertNewNode(d, parent, undefined, item.text);
+		const id = insertNewNode(d, parent, undefined, itemContent(item.text, options.resolveEmbed));
 		first ??= id;
 		d.reindex();
 		for (const child of item.children) add(id, child);

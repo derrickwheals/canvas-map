@@ -8,20 +8,24 @@ import { basename, dirname, resolve } from "node:path";
 import { parseArgs, type ParseArgsConfig } from "node:util";
 import type { CanvasData } from "../core/types";
 import { add, convert, create, outline, relayout, validate, type Result } from "./commands";
+import { findVault, vaultResolver } from "./media";
 
 /** Replaced with the plugin's version when the tool is bundled. */
 declare const __VERSION__: string;
 
 const USAGE = `Create, read and extend Canvas Map mind maps (.canvas files).
 
-  mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--force]
+  mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--vault <dir>] [--force]
   mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
-  mindmap add      <map.canvas> --under <id|text> --outline <file|->
+  mindmap add      <map.canvas> --under <id|text> --outline <file|-> [--vault <dir>]
   mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
   mindmap relayout <map.canvas> [--layout <name>] [--theme <id>] [--unpin]
   mindmap validate <map.canvas>
 
 An outline is a Markdown bulleted list. "-" reads it from standard input.
+An item that is only an embed, ![[photo.png]] or ![[report.pdf]], becomes a file node showing
+the image or PDF. Its file is looked up in the vault: the nearest folder above the map holding
+.obsidian, or --vault.
 --opml prints the map as an OPML 2.0 document, titled after the file unless --title is given.
 --unpin releases nodes pinned in place, so relayout places them too.
 Layouts: balanced (default), right, left, down. Themes: classic (default), minimal, dark-ink, high-contrast.`;
@@ -37,10 +41,11 @@ const OPTIONS: Record<string, Options> = {
 		root: { type: "string" },
 		layout: { type: "string" },
 		theme: { type: "string" },
+		vault: { type: "string" },
 		force: { type: "boolean" },
 	},
 	outline: { node: { type: "string" }, ids: { type: "boolean" }, json: { type: "boolean" }, opml: { type: "boolean" }, title: { type: "string" } },
-	add: { under: { type: "string" }, outline: { type: "string" } },
+	add: { under: { type: "string" }, outline: { type: "string" }, vault: { type: "string" } },
 	convert: { layout: { type: "string" }, theme: { type: "string" }, output: { type: "string", short: "o" }, force: { type: "boolean" } },
 	relayout: { layout: { type: "string" }, theme: { type: "string" }, unpin: { type: "boolean" } },
 	validate: {},
@@ -96,6 +101,24 @@ function refuseOverwrite(path: string, force: boolean): void {
 	if (!force && existsSync(path)) throw new UsageError(`${path} already exists. Use --force to replace it.`);
 }
 
+/**
+ * Where to look up embedded files for a map at `canvasPath`. Without a vault, links are written as
+ * they are, which is only right if they are already paths from the vault's top.
+ */
+function embedResolver(canvasPath: string, vaultOption: string | undefined) {
+	if (vaultOption !== undefined && !existsSync(vaultOption)) throw new UsageError(`--vault ${vaultOption}: no such folder.`);
+	const vault = vaultOption !== undefined ? resolve(vaultOption) : findVault(dirname(resolve(canvasPath)));
+	if (vault === null) return undefined;
+	return vaultResolver(vault, canvasPath);
+}
+
+/** Say when embeds were written unchecked, because no vault was found. */
+function noteUnchecked(result: Result, resolved: boolean): Result {
+	if (resolved || !result.data?.nodes.some((n) => n.type === "file")) return result;
+	const note = "No Obsidian vault (a folder with .obsidian) above the map, so embedded files were written as linked, unchecked. Pass --vault to look them up.";
+	return { ...result, stderr: result.stderr ? `${result.stderr}\n${note}` : note };
+}
+
 /** Run a command, writing its canvas to `to`. */
 function finish(result: Result, to?: string): number {
 	if (result.data && to !== undefined) {
@@ -131,7 +154,9 @@ async function run(argv: string[]): Promise<number> {
 			const output = required(values, "output", command);
 			refuseOverwrite(output, values.force === true);
 			const list = await readText(required(values, "outline", command));
-			return finish(create(list, { root: text("root"), layout: text("layout"), theme: text("theme") }), output);
+			const resolveEmbed = embedResolver(output, text("vault"));
+			const result = create(list, { root: text("root"), layout: text("layout"), theme: text("theme"), resolveEmbed });
+			return finish(noteUnchecked(result, resolveEmbed !== undefined), output);
 		}
 		case "outline": {
 			const path = file();
@@ -145,8 +170,9 @@ async function run(argv: string[]): Promise<number> {
 			const path = file();
 			const under = required(values, "under", command);
 			const list = await readText(required(values, "outline", command));
+			const resolveEmbed = embedResolver(path, text("vault"));
 			// Read after the outline, which may take a while to arrive.
-			return finish(add(readCanvas(path), under, list), path);
+			return finish(noteUnchecked(add(readCanvas(path), under, list, { resolveEmbed }), resolveEmbed !== undefined), path);
 		}
 		case "convert": {
 			const path = file();

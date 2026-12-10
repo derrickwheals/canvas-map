@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -389,6 +389,29 @@ describe("the bundled tool", () => {
 		expect(run(["validate", "plain.canvas"]).status).toBe(2);
 		expect(run(["convert", "plain.canvas"]).status).toBe(0);
 		expect(run(["validate", "plain.canvas"]).status).toBe(0);
+	});
+
+	it("makes embeds file nodes, looking them up in the vault", () => {
+		mkdirSync(join(folder, "vault/.obsidian"), { recursive: true });
+		mkdirSync(join(folder, "vault/Files"), { recursive: true });
+		writeFileSync(join(folder, "vault/Files/brief.pdf"), "%PDF-1.4\n");
+		const list = "- Launch\n\t- ![[brief.pdf]]";
+		const found = run(["create", "--outline", "-", "-o", "vault/Maps/Launch.canvas"], list);
+		expect(found).toMatchObject({ status: 0, stderr: "" });
+		const data = JSON.parse(readFileSync(join(folder, "vault/Maps/Launch.canvas"), "utf8")) as CanvasData;
+		expect(data.nodes.find((n) => n.type === "file")).toMatchObject({ file: "Files/brief.pdf", width: 400, height: 520 });
+		expect(run(["validate", "vault/Maps/Launch.canvas"]).status).toBe(0);
+
+		const missing = run(["create", "--outline", "-", "-o", "vault/Missing.canvas"], "- A\n\t- ![[nope.png]]");
+		expect(missing.status).toBe(2);
+		expect(missing.stderr).toContain("nope.png");
+		expect(existsSync(join(folder, "vault/Missing.canvas"))).toBe(false);
+
+		// Outside a vault the link is kept as written, with a warning; --vault names one.
+		const loose = run(["create", "--outline", "-", "-o", "loose.canvas"], list);
+		expect(loose.status).toBe(0);
+		expect(loose.stderr).toContain("--vault");
+		expect(run(["create", "--outline", "-", "-o", "named.canvas", "--vault", "vault"], list)).toMatchObject({ status: 0, stderr: "" });
 	});
 
 	it("leaves a canvas it can't convert untouched", () => {

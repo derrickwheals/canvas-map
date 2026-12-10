@@ -9,7 +9,8 @@
 import { estimateSizes } from "../core/estimate";
 import { layoutCanvas, layoutNames } from "../core/layout";
 import { buildForest, isMindmap, subtreeIds, type Forest } from "../core/model";
-import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll, type OpOptions } from "../core/ops";
+import type { EmbedResolver } from "../core/media";
+import { convertToMindmap, newMindmap, normalize, pasteOutline, setLayout, unpinAll, type OpOptions, type PasteOptions } from "../core/ops";
 import { canvasOpml } from "../core/opml";
 import { nodeOutlineText, parseOutline, type OutlineItem } from "../core/outline";
 import { commit, type Edit } from "../core/pipeline";
@@ -83,7 +84,37 @@ export function write(input: CanvasData, edit: Edit, options: { roots?: string[]
 	});
 }
 
-export interface CreateOptions extends StyleChoice, OpOptions {
+/**
+ * Wrap a resolver so that the embeds it can't find are listed. Without a resolver there is no vault
+ * to look in, and links are written as they are.
+ */
+function tracked(resolve: EmbedResolver | undefined): { resolveEmbed?: EmbedResolver; missing: string[] } {
+	const missing: string[] = [];
+	if (!resolve) return { missing };
+	return {
+		missing,
+		resolveEmbed: (embed) => {
+			const found = resolve(embed);
+			if (!found && !missing.includes(embed.link)) missing.push(embed.link);
+			return found;
+		},
+	};
+}
+
+/** An embed naming no file would make a file node that shows "not found", so refuse the outline. */
+function missingFiles(missing: string[]): Result | null {
+	if (missing.length === 0) return null;
+	return failed(
+		[
+			`${count(missing.length, "embedded file isn't", "embedded files aren't")} in the vault:`,
+			...missing.map((m) => `  ${m}`),
+			"Check the names (use the path from the vault's top if two files share a name), or leave them out.",
+		].join("\n"),
+		2,
+	);
+}
+
+export interface CreateOptions extends StyleChoice, PasteOptions {
 	/** Text for a new root to put the whole outline under. */
 	root?: string;
 }
@@ -104,11 +135,15 @@ export function create(outlineText: string, options: CreateOptions = {}): Result
 	const children = options.root === undefined ? top.children : items;
 
 	const { newId } = options;
+	const { resolveEmbed, missing } = tracked(options.resolveEmbed);
 	const made = newMindmap({ text: rootText, layout: options.layout ?? DEFAULT_LAYOUT, newId });
-	const data = write(made.data, (d) => pasteOutline(setTheme(d, options.theme ?? DEFAULT_THEME), made.focus as string, children, { newId }).data, {
-		all: true,
-	});
-	return done({ data, stdout: `${data.nodes.length} nodes.` });
+	const data = write(
+		made.data,
+		(d) => pasteOutline(setTheme(d, options.theme ?? DEFAULT_THEME), made.focus as string, children, { newId, resolveEmbed }).data,
+		{ all: true },
+	);
+	const files = data.nodes.filter((n) => n.type === "file").length;
+	return missingFiles(missing) ?? done({ data, stdout: `${data.nodes.length} nodes${files > 0 ? `, ${count(files, "file")}` : ""}.` });
 }
 
 // ---------------------------------------------------------------------------
@@ -170,7 +205,7 @@ const CONVERT_HINT = "`mindmap convert` makes it one, if its nodes and arrows fo
 const NOT_A_MINDMAP = `Not a mind map: the canvas has no top-level \`mindmap\` key. ${CONVERT_HINT}`;
 
 /** Add an outline under a node, as pasting it onto the node does in Obsidian. */
-export function add(data: CanvasData, under: string, outlineText: string, options: OpOptions = {}): Result {
+export function add(data: CanvasData, under: string, outlineText: string, options: PasteOptions = {}): Result {
 	if (!isMindmap(data)) return failed(NOT_A_MINDMAP);
 	const items = readItems(outlineText);
 	if (!Array.isArray(items)) return items;
@@ -178,7 +213,10 @@ export function add(data: CanvasData, under: string, outlineText: string, option
 	const found = findNode(data, under, forest);
 	if ("error" in found) return failed(found.error);
 	const root = forest.nodes.get(found.id)?.root as string;
-	const out = write(data, (d) => pasteOutline(normalize(d).data, found.id, items, options).data, { roots: [root] });
+	const { resolveEmbed, missing } = tracked(options.resolveEmbed);
+	const out = write(data, (d) => pasteOutline(normalize(d).data, found.id, items, { ...options, resolveEmbed }).data, { roots: [root] });
+	const notFound = missingFiles(missing);
+	if (notFound) return notFound;
 	const added = subtreeIds(buildForest(out), found.id).length - subtreeIds(forest, found.id).length;
 	return done({ data: out, stdout: `Added ${count(added, "node")} under ${pathOf(forest, nodeMap(data), found.id)}.` });
 }

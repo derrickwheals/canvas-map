@@ -11,6 +11,7 @@
  */
 
 import type { Size } from "./layout";
+import { hasEmbed } from "./media";
 import { resolveStyles, type ResolvedStyle, type StyleOptions } from "./style";
 import type { CanvasData } from "./types";
 
@@ -365,9 +366,12 @@ function estimateText(text: string, style: ResolvedStyle, limits: { minWidth: nu
 	return { width: Math.min(limits.maxWidth, Math.max(limits.minWidth, width)), height: height(tall) };
 }
 
-/** The nodes whose size is still an estimate, waiting to be measured. */
+/**
+ * The nodes whose size is still an estimate, waiting to be measured. A node that embeds an image
+ * or PDF is never measured (see `hasEmbed`), so it keeps its estimate and isn't waiting.
+ */
 export function estimatedIds(data: CanvasData): string[] {
-	return data.nodes.filter((n) => n.type === "text" && n.mindmap?.estimated === true).map((n) => n.id);
+	return data.nodes.filter((n) => n.type === "text" && n.mindmap?.estimated === true && !hasEmbed(n.text ?? "")).map((n) => n.id);
 }
 
 /** Estimated sizes for the text nodes among `ids` that are in a tree. */

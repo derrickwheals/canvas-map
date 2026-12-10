@@ -30,9 +30,9 @@ If there is no Node, or none of the three works, don't write the canvas by hand.
 ## Commands
 
 ```
-mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--force]
+mindmap create   --outline <file|-> -o <map.canvas> [--root <text>] [--layout <name>] [--theme <id>] [--vault <dir>] [--force]
 mindmap outline  <map.canvas> [--node <id|text>] [--ids | --json | --opml [--title <text>]]
-mindmap add      <map.canvas> --under <id|text> --outline <file|->
+mindmap add      <map.canvas> --under <id|text> --outline <file|-> [--vault <dir>]
 mindmap convert  <plain.canvas> [--layout <name>] [--theme <id>] [-o <map.canvas>] [--force]
 mindmap relayout <map.canvas> [--layout <name>] [--theme <id>] [--unpin]
 mindmap validate <map.canvas>
@@ -54,7 +54,9 @@ mindmap validate "Maps/Trip.canvas"
 
 Layouts: `balanced` (default, branches both sides), `right`, `left`, `down` (org chart). Themes: `classic` (default), `minimal`, `dark-ink`, `high-contrast`. Leave both out unless the user asks.
 
-Exit codes: 0 done; 1 the canvas stands in the way (the message says why); 2 the command or its input is wrong.
+Exit codes: 0 done; 1 the canvas stands in the way (the message says why); 2 the command or its input is wrong (including embeds that name no file in the vault).
+
+Embedded files are looked up in the vault, the nearest folder above the map holding `.obsidian`. Pass `--vault <dir>` only if the map is outside it.
 
 ## Writing the outline
 
@@ -62,6 +64,8 @@ Exit codes: 0 done; 1 the canvas stands in the way (the message says why); 2 the
 - **One top-level item**, which becomes the root. For several, either add a parent line or pass `--root "<text>"`.
 - An indented line without `-` continues the item above it on a new line.
 - Labels are Markdown, so `**bold**`, `[[Note name]]` links and URLs work. A `[[Note]]` label links to that note in the vault.
+- **Images, PDFs and other attachments get an item of their own**: `- ![[diagram.png]]`, `- ![[report.pdf]]` (`#page=3` for a page), nothing else on the line. The tool makes each a file node, a card that shows the image or PDF at a usable size. Put it under the topic it illustrates, with the topic as a separate label item. **Never put an embed inside a label** (`- Diagram ![[diagram.png]]`): that makes a text node, and the image shows cramped in it.
+- Write the embed as the source note does (the file name is enough); the tool finds the file in the vault. If it reports that an embedded file isn't in the vault, use the path from the vault's top, or ask, rather than moving the embed into a label.
 - Mind maps read best with short labels (a few words), 3 to 7 main branches and 2 to 4 levels. Put detail in deeper nodes rather than long sentences.
 
 ## Changing an existing map

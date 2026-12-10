@@ -9,6 +9,7 @@
  *   with tabs, that `parseOutline` reads back to the same tree.
  */
 
+import { embedText } from "./media";
 import { buildForest, type Forest } from "./model";
 import type { CanvasData, CanvasNode } from "./types";
 
@@ -59,7 +60,8 @@ export function nodeOutlineText(node: CanvasNode): string {
 		case "text":
 			return node.text ?? "";
 		case "file":
-			return node.file ? `[[${node.file}${node.subpath ?? ""}]]` : "";
+			// As an embed, so that pasting the outline back makes a file node again.
+			return node.file ? embedText(node.file, node.subpath) : "";
 		case "link":
 			return node.url ?? "";
 		default:

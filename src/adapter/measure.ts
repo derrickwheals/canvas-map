@@ -15,6 +15,7 @@
  */
 
 import { EMPTY_WIDTH } from "../core/estimate";
+import { hasEmbed } from "../core/media";
 import type { Size } from "../core/layout";
 import { renderedText, type InternalCanvas, type InternalNode } from "./canvas-bridge";
 
@@ -124,6 +125,8 @@ export class Sizer {
 		for (const id of ids) {
 			const node = canvas.nodes.get(id);
 			if (!node || this.stale.has(node) || typeof node.text !== "string") continue;
+			// Leave a node that embeds an image or PDF the size it has (see `hasEmbed`).
+			if (hasEmbed(node.text)) continue;
 			// The decorator's fingerprint of the styles that change the text's size (font, border).
 			const metrics = node.nodeEl?.dataset.mmMetrics ?? "";
 			const key = `${limits.minWidth}|${limits.maxWidth}|${metrics}|${node.text}`;
